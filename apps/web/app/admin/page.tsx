@@ -312,9 +312,9 @@ export default function AdminPage() {
                 {v.documents.map((d) => (
                   <li key={d.id}>
                     <b>{DOC_TYPE_LABELS[d.doc_type as DocType] ?? d.doc_type}</b> · {formatDateBn(d.created_at)} ·{" "}
-                    <a href={`/admin/verification-doc/${d.id}`} onClick={(e) => e.preventDefault()} title="ডকুমেন্ট লিংক কপি" data-doc={d.storage_path}>
-                      ডকুমেন্ট #{d.id.slice(0, 8)}
-                    </a>
+                    <Link href={`/admin/verification-doc/${d.id}`} title="ডকুমেন্ট দেখুন (৫ মিনিটের স্বাক্ষরিত লিংক)">
+                      ডকুমেন্ট #{d.id.slice(0, 8)} দেখুন →
+                    </Link>
                   </li>
                 ))}
               </ul>

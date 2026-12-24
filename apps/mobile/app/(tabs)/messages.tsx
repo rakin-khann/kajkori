@@ -8,9 +8,15 @@ import Avatar from "../../components/Avatar";
 import { colors, radius } from "../../constants/theme";
 import { useAuth } from "../../lib/auth";
 import { fetchConversations } from "../../lib/api";
+import { supabase } from "../../lib/supabase";
 import { IcChat } from "../../components/icons";
 
-/** Conversations list — real threads with unread dots. */
+/**
+ * Conversations list — real threads with unread dots.
+ * Realtime: subscribes to new messages visible to this user (RLS-scoped);
+ * on event reloads the list (debounced). Unsubscribes on unmount / user
+ * change. Falls back to focus/pull-to-refresh when realtime is unavailable.
+ */
 export default function MessagesScreen() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
@@ -40,6 +46,23 @@ export default function MessagesScreen() {
       if (!authLoading && user) void load();
     }, [authLoading, user, load]),
   );
+
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb || !user) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = sb
+      .channel(`messages-list:${user.id}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void load(), 600);
+      })
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      void sb.removeChannel(channel);
+    };
+  }, [user, load]);
 
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
