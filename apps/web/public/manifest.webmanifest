@@ -1,0 +1,12 @@
+{
+  "name": "KajKori — কাজ হোক সহজে",
+  "short_name": "KajKori",
+  "description": "বাংলাদেশের সামাজিক জব মার্কেটপ্লেস।",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F3F5FA",
+  "theme_color": "#2B54F6",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
