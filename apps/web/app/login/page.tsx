@@ -1,133 +1,109 @@
 "use client";
 
-/** Sign-in page — real Supabase Auth when configured, honest states otherwise. */
+/** Email/password login — real GoTrue sign-in with the shared authErrorBn mapping. */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { KajKoriLogo, KajKoriMark } from "../../components/logo";
-import { supabaseConfigured, getSupabase } from "../../lib/supabase";
-import { IconArrowRight, IconCheck, IconLock, IconVerified } from "../../components/icons";
+import { useEffect, useState, type FormEvent } from "react";
+import { validateLogin } from "@kajkori/shared";
+import { useAuth } from "../../lib/auth";
+import AppShell from "../../components/app-shell";
+import { KajKoriLogo } from "../../components/logo";
+import { IconLock } from "../../components/icons";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { signIn, user, loading } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [status, setStatus] = useState<"idle" | "loading" | "error" | "unconfigured">("idle");
-  const [message, setMessage] = useState("");
+  const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [next, setNext] = useState("/");
 
-  async function submit(e: React.FormEvent) {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setNext(params.get("next") || "/");
+  }, []);
+
+  useEffect(() => {
+    if (!loading && user) router.replace(next);
+  }, [loading, user, next, router]);
+
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!supabaseConfigured) {
-      setStatus("unconfigured");
-      return;
-    }
-    setStatus("loading");
-    const sb = getSupabase();
-    if (!sb) return setStatus("unconfigured");
-    const { error } = await sb.auth.signInWithPassword({ email, password });
+    setFormError(null);
+    const v = validateLogin({ email, password });
+    setErrors({ email: v.email, password: v.password });
+    if (v.email || v.password) return;
+    setBusy(true);
+    const { error } = await signIn(email, password);
+    setBusy(false);
     if (error) {
-      setStatus("error");
-      setMessage(error.message === "Invalid login credentials" ? "ইমেইল বা পাসওয়ার্ড মিলছে না।" : error.message);
+      setFormError(error);
       return;
     }
-    router.push("/");
+    router.replace(next);
+    router.refresh();
   }
 
   return (
-    <div className="authShell">
-      <aside className="authAside">
-        <Link href="/" className="authBrand" style={{ color: "#fff" }}>
-          <KajKoriLogo size={44} />
-        </Link>
-        <div>
-          <h2>
-            কাজ হোক সহজে — আবারও
-            <br />
-            সহজে।
-          </h2>
-          <p>এক অ্যাকাউন্টে কাজ দিন, কাজ নিন, মানুষের সঙ্গে সরাসরি যুক্ত হোন।</p>
-          <ul className="authPoints">
-            <li>
-              <IconCheck /> ফ্রি অ্যাকাউন্ট, কোনো চার্জ নেই
-            </li>
-            <li>
-              <IconCheck /> পরিচয় যাচাই ও বিশ্বস্ত প্রোফাইল
-            </li>
-            <li>
-              <IconCheck /> সরাসরি যোগাযোগ — মধ্যস্বত্বভোগী নেই
-            </li>
-          </ul>
-        </div>
-        <small style={{ color: "#93a2d4" }}>© ২০২৬ KajKori · কাজ হোক সহজে</small>
-      </aside>
+    <AppShell wide>
+      <div className="authWrap">
+        <div className="authCard card">
+          <div className="authBrand">
+            <KajKoriLogo size={40} />
+            <h1>ফিরে আসায় স্বাগতম</h1>
+            <p className="formNote">আপনার অ্যাকাউন্টে লগ ইন করুন।</p>
+          </div>
 
-      <main className="authMain">
-        <div className="authCard">
-          <KajKoriMark size={52} />
-          <h1>লগ ইন করুন</h1>
-          <p className="authSub">আপনার KajKori অ্যাকাউন্টে ফিরে যান।</p>
-
-          <form className="authForm" onSubmit={submit}>
-            <label className="field">
-              <span>ইমেইল</span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </label>
-            <label className="field">
-              <span>পাসওয়ার্ড</span>
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                minLength={8}
-              />
-            </label>
-
-            {status === "error" && (
-              <p className="fieldErr" role="alert">
-                {message}
-              </p>
-            )}
-
-            {status === "unconfigured" && (
-              <div className="callout calloutWarn" role="status">
-                <b>ব্যাকএন্ড এখনো সংযুক্ত নয়।</b>
-                <span>
-                  সৎভাবে জানাচ্ছি — কোনো লগ ইন হয়নি। <code>apps/web/.env.local</code>-এ{" "}
-                  <code>NEXT_PUBLIC_SUPABASE_URL</code> ও <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> যোগ করে দেবেন, তাহলে
-                  এই ফর্মটি Supabase Auth-এ কাজ করবে।
-                </span>
-              </div>
-            )}
-
-            <button className="btn btnPrimary btnBlock" disabled={status === "loading"}>
-              {status === "loading" ? "যাচাই হচ্ছে…" : "লগ ইন"}
-              <IconArrowRight />
-            </button>
-
-            <p className="formNote">
-              <IconLock width={14} height={14} style={{ verticalAlign: -2 }} /> পাসওয়ার্ড Supabase Auth দিয়ে যাচাই হয় —
-              আমরা কোনো পাসওয়ার্ড নিজেদের কাছে রাখি না।
+          {formError && (
+            <p className="formError" role="alert">
+              {formError}
             </p>
+          )}
+
+          <form onSubmit={onSubmit} noValidate className="stack">
+            <label className="field">
+              <span className="fieldLabel">ইমেইল</span>
+              <span className="inputWrap">
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  aria-invalid={Boolean(errors.email)}
+                />
+              </span>
+              {errors.email && <span className="fieldErr">{errors.email}</span>}
+            </label>
+
+            <label className="field">
+              <span className="fieldLabel">পাসওয়ার্ড</span>
+              <span className="inputWrap">
+                <IconLock width={18} height={18} />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  aria-invalid={Boolean(errors.password)}
+                />
+              </span>
+              {errors.password && <span className="fieldErr">{errors.password}</span>}
+            </label>
+
+            <button type="submit" className="btn btnPrimary btnLg btnBlock" disabled={busy}>
+              {busy ? "লগ ইন হচ্ছে…" : "লগ ইন"}
+            </button>
           </form>
 
           <p className="authAlt">
-            অ্যাকাউন্ট নেই? <Link href="/signup">নতুন অ্যাকাউন্ট খুলুন</Link>
-          </p>
-          <p className="authAlt" style={{ marginTop: 8 }}>
-            <Link href="/">← ফিডে ফিরে যান</Link> <IconVerified width={0} height={0} style={{ display: "none" }} />
+            নতুন ব্যবহারকারী? <Link href={`/signup?next=${encodeURIComponent(next)}`}>সাইন আপ করুন</Link>
           </p>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

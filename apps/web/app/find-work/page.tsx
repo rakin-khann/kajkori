@@ -1,40 +1,25 @@
-import AppShell from "../../components/app-shell";
-import RightRail from "../../components/right-rail";
-import PostComposer from "../../components/post-composer";
-import Feed from "../../components/feed";
-import { JOB_CATEGORIES } from "@kajkori/shared";
+"use client";
 
-export const metadata = { title: "কাজ খুঁজুন" };
+/** Find work — full feed browser with filters, search, sort and pagination. */
+import { useEffect, useState } from "react";
+import AppShell from "../../components/app-shell";
+import Feed from "../../components/feed";
 
 export default function FindWorkPage() {
+  const [category, setCategory] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setCategory(params.get("category") || "");
+  }, []);
+
   return (
-    <AppShell rail={<RightRail />}>
-      <div className="pageHead card sectionCard">
-        <div>
-          <h1>কাজ খুঁজুন</h1>
-          <p>আপনার দক্ষতা ও এলাকার সঙ্গে মানানসই কাজ খুঁজে নিন।</p>
-        </div>
-        <a className="btn btnPrimary" href="/">
-          + কাজ পোস্ট করুন
-        </a>
+    <AppShell wide>
+      <div className="pageHead">
+        <h1>কাজ খুঁজুন</h1>
+        <p>সারা দেশের খোলা কাজ — ফিল্টার ও সার্চ দিয়ে দ্রুত খুঁজে নিন।</p>
       </div>
-
-      <section className="card sectionCard" aria-label="ক্যাটাগরি ফিল্টার">
-        <h2>ক্যাটাগরি</h2>
-        <div className="chipCloud">
-          <button className="chip" style={{ background: "var(--primary)", color: "#fff" }}>
-            সব
-          </button>
-          {JOB_CATEGORIES.map((c) => (
-            <button key={c.slug} className="chip">
-              {c.nameBn}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <PostComposer />
-      <Feed />
+      <Feed showFilters fixedCategory={category} />
     </AppShell>
   );
 }

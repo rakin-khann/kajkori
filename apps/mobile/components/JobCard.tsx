@@ -1,24 +1,40 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
-import { DEMO_JOBS, type DemoJobPost, relativeTimeBn } from "@kajkori/shared";
+import { View, Text, StyleSheet, Pressable } from "react-native";
+import {
+  JOB_STATUS_LABELS,
+  formatBudgetRange,
+  formatDateBn,
+  relativeTimeBn,
+  type JobFeedRow,
+} from "@kajkori/shared";
 import Avatar from "./Avatar";
 import { colors, radius } from "../constants/theme";
-import { IcBookmark, IcCalendar, IcComment, IcHeart, IcLocation, IcSend, IcShare, IcVerified } from "./icons";
-import { Pressable } from "react-native";
+import { IcBookmark, IcCalendar, IcHeart, IcLocation, IcSend, IcVerified } from "./icons";
 
-/** Social job post card — mobile twin of the web feed card. */
-export default function JobCard({ post, onContact }: { post: DemoJobPost; onContact?: () => void }) {
+/**
+ * Social job post card — renders a real job_feed row (no invented reaction or
+ * share counts). Contact action is wired by the parent (auth-gated).
+ */
+export default function JobCard({ post, onContact }: { post: JobFeedRow; onContact?: () => void }) {
+  const budget = formatBudgetRange(post.budget_min, post.budget_max, post.budget_note);
+  const author = post.author_name || "ব্যবহারকারী";
   return (
     <View style={s.card}>
       <View style={s.head}>
-        <Avatar name={post.author.name} size={42} />
+        <Avatar name={author} size={42} />
         <View style={{ flex: 1 }}>
           <View style={s.nameRow}>
-            <Text style={s.name}>{post.author.name}</Text>
-            {post.author.verified && <IcVerified size={14} />}
+            <Text style={s.name}>{author}</Text>
+            {post.author_verified && <IcVerified size={14} />}
+            {post.status !== "open" && (
+              <View style={s.statusPill}>
+                <Text style={s.statusPillTxt}>{JOB_STATUS_LABELS[post.status] ?? post.status}</Text>
+              </View>
+            )}
           </View>
           <Text style={s.sub}>
-            {relativeTimeBn(post.createdAt)} · {post.author.location}
+            {relativeTimeBn(post.created_at)}
+            {post.author_location ? ` · ${post.author_location}` : ""}
           </Text>
         </View>
       </View>
@@ -30,23 +46,24 @@ export default function JobCard({ post, onContact }: { post: DemoJobPost; onCont
 
       <View style={s.metaRow}>
         <View style={[s.pill, s.pillBudget]}>
-          <Text style={[s.pillTxt, { color: colors.primaryDark }]}>{post.budgetLabel}</Text>
+          <Text style={[s.pillTxt, { color: colors.primaryDark }]}>{budget}</Text>
         </View>
-        <View style={s.pill}>
-          <IcLocation size={13} color={colors.muted} />
-          <Text style={s.pillTxt}>{post.location}</Text>
-        </View>
-        <View style={s.pill}>
-          <IcCalendar size={13} color={colors.muted} />
-          <Text style={s.pillTxt}>{post.deadlineLabel}</Text>
-        </View>
-      </View>
-
-      <View style={s.statsRow}>
-        <Text style={s.stats}>👍 ❤️ {post.reactions}</Text>
-        <Text style={s.stats}>
-          {post.comments} মন্তব্য · {post.shares} শেয়ার
-        </Text>
+        {post.location ? (
+          <View style={s.pill}>
+            <IcLocation size={13} color={colors.muted} />
+            <Text style={s.pillTxt}>{post.location}</Text>
+          </View>
+        ) : (
+          <View style={s.pill}>
+            <Text style={s.pillTxt}>যেকোনো স্থান</Text>
+          </View>
+        )}
+        {post.deadline && (
+          <View style={s.pill}>
+            <IcCalendar size={13} color={colors.muted} />
+            <Text style={s.pillTxt}>{formatDateBn(post.deadline)}</Text>
+          </View>
+        )}
       </View>
 
       <View style={s.actions}>
@@ -55,18 +72,10 @@ export default function JobCard({ post, onContact }: { post: DemoJobPost; onCont
           <Text style={s.actionTxt}>লাইক</Text>
         </View>
         <View style={s.action}>
-          <IcComment size={18} color={colors.muted} />
-          <Text style={s.actionTxt}>মন্তব্য</Text>
-        </View>
-        <View style={s.action}>
           <IcBookmark size={18} color={colors.muted} />
           <Text style={s.actionTxt}>সেভ</Text>
         </View>
-        <View style={s.action}>
-          <IcShare size={18} color={colors.muted} />
-          <Text style={s.actionTxt}>শেয়ার</Text>
-        </View>
-        <Pressable style={s.contact} onPress={onContact}>
+        <Pressable style={s.contact} onPress={onContact} disabled={!onContact}>
           <IcSend size={15} color="#fff" />
           <Text style={s.contactTxt}>কাজটি করতে চাই</Text>
         </Pressable>
@@ -85,8 +94,15 @@ const s = StyleSheet.create({
     marginBottom: 12,
   },
   head: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
-  nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   name: { fontSize: 14.5, fontWeight: "700", color: colors.ink },
+  statusPill: {
+    backgroundColor: colors.warningSoft,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  statusPillTxt: { fontSize: 10.5, fontWeight: "700", color: "#8A5A12" },
   sub: { fontSize: 12, color: colors.muted },
   title: { fontSize: 16.5, fontWeight: "700", color: colors.ink, marginBottom: 6 },
   desc: { fontSize: 14, color: colors.inkSoft, lineHeight: 22 },
@@ -104,16 +120,7 @@ const s = StyleSheet.create({
   },
   pillBudget: { backgroundColor: colors.primarySoft, borderColor: "#dae2ff" },
   pillTxt: { fontSize: 12, fontWeight: "600", color: colors.inkSoft },
-  statsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  stats: { fontSize: 12, color: colors.muted },
-  actions: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 6, flexWrap: "wrap" },
+  actions: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 10, flexWrap: "wrap" },
   action: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 8, paddingHorizontal: 7 },
   actionTxt: { fontSize: 12.5, fontWeight: "600", color: colors.muted },
   contact: {

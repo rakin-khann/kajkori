@@ -1,53 +1,96 @@
+"use client";
+
+/** Conversations list — real threads, unread badges, last-message preview. */
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { relativeTimeBn, toBnDigits, type ConversationSummary } from "@kajkori/shared";
+import { useAuth } from "../../lib/auth";
+import { fetchConversations, type QueryError } from "../../lib/api";
 import AppShell from "../../components/app-shell";
 import Avatar from "../../components/avatar";
-import { DEMO_PEOPLE } from "@kajkori/shared";
-import { IconChat } from "../../components/icons";
-
-export const metadata = { title: "মেসেজ" };
+import EmptyState from "../../components/empty-state";
+import ErrorRetry from "../../components/error-retry";
+import { IconChat, IconRefresh } from "../../components/icons";
 
 export default function MessagesPage() {
+  const { user, loading } = useAuth();
+  const [rows, setRows] = useState<ConversationSummary[]>([]);
+  const [error, setError] = useState<QueryError>(null);
+  const [fetching, setFetching] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    setFetching(true);
+    const { rows: data, error: err } = await fetchConversations(user.id);
+    setError(err);
+    setRows(data);
+    setFetching(false);
+  }, [user]);
+
+  useEffect(() => {
+    if (!loading && user) void load();
+    if (!loading && !user) setFetching(false);
+  }, [loading, user, load]);
+
+  if (loading) {
+    return (
+      <AppShell wide>
+        <div className="pageHead">
+          <div className="skel" style={{ height: 32, width: 200 }} />
+        </div>
+        <div className="skel" style={{ height: 120 }} />
+      </AppShell>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AppShell wide>
+        <EmptyState icon={<IconChat />} title="কথোপকথন দেখতে লগ ইন করুন">
+          <Link href="/login" className="btn btnPrimary">
+            লগ ইন
+          </Link>
+        </EmptyState>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell wide>
-      <div className="card messagesLayout">
-        <div className="convoList">
-          <h2>মেসেজ</h2>
-          {DEMO_PEOPLE.slice(0, 5).map((p, i) => (
-            <button key={p.id} className={`convoItem ${i === 0 ? "active" : ""}`}>
-              <Avatar name={p.name} size={42} online={p.online} />
-              <span>
-                <b>{p.name}</b>
-                <small>{i === 0 ? "আসসালামু আলাইকুম, কাজটি কি হয়েছে?" : `${p.headline}`}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="threadPane">
-          <div className="threadHead">
-            <Avatar name={DEMO_PEOPLE[0].name} size={38} />
-            <div>
-              <b style={{ fontSize: 14 }}>{DEMO_PEOPLE[0].name}</b>
-              <div style={{ fontSize: 12, color: "var(--muted)" }}>অনলাইন</div>
+      <div className="pageHead">
+        <h1>মেসেজ</h1>
+        <p>কাজ নিয়ে সরাসরি কথোপকথন — সব মেসেজ সংরক্ষিত ও গোপনীয়।</p>
+        <button className="btn btnGhost btnSm" onClick={() => void load()}>
+          <IconRefresh width={15} height={15} /> রিফ্রেশ
+        </button>
+      </div>
+
+      {error && <ErrorRetry message={error} onRetry={() => void load()} />}
+
+      {!fetching && rows.length === 0 && !error && (
+        <EmptyState icon={<IconChat />} title="এখনো কোনো কথোপকথন নেই">
+          কোনো কাজে “কাজটি করতে চাই” চাপলে বা অনুরোধ গ্রহণ করলে এখানে কথোপকথন খুলবে।
+          <br />
+          <Link href="/find-work" className="btn btnSoft" style={{ marginTop: 8 }}>
+            কাজ খুঁজুন
+          </Link>
+        </EmptyState>
+      )}
+
+      <div className="msgList">
+        {rows.map((c) => (
+          <Link key={c.id} href={`/messages/${c.id}`} className="msgRow card">
+            <Avatar name={c.other_name || "ব্যবহারকারী"} src={c.other_avatar} size={48} />
+            <div className="msgRowBody">
+              <b>{c.other_name || "ব্যবহারকারী"}</b>
+              <small>{c.last_message_body || "কোনো বার্তা নেই — শুরু করুন।"}</small>
             </div>
-          </div>
-          <div className="threadBody">
-            <div className="emptyState" style={{ padding: 20 }}>
-              <span className="emptyIcon">
-                <IconChat />
-              </span>
-              <b>কথোপকথন শুরু করুন</b>
-              <p>
-                কোনো কাজে যোগাযোগের রিকোয়েস্ট পাঠালে বা কাউকে মেসেজ দিলে কথোপকথন এখানে দেখা যাবে। রিয়েলটাইম মেসেজিং
-                Supabase Realtime দিয়ে Part 2-তে চালু হবে।
-              </p>
+            <div className="msgRowMeta">
+              {c.unread_count > 0 && <span className="iconBadge">{toBnDigits(c.unread_count)}</span>}
+              {c.last_message_at && <small>{relativeTimeBn(c.last_message_at)}</small>}
             </div>
-          </div>
-          <div className="threadFoot">
-            <input placeholder="বার্তা লিখুন…" aria-label="বার্তা লিখুন" disabled />
-            <button className="btn btnPrimary" disabled title="লগ ইন প্রয়োজন">
-              পাঠান
-            </button>
-          </div>
-        </div>
+          </Link>
+        ))}
       </div>
     </AppShell>
   );

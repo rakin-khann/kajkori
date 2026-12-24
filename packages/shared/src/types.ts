@@ -234,3 +234,173 @@ export interface ProfileInput {
   location?: string | null;
   website?: string | null;
 }
+
+/* ------------------------- Part 2: live backend types ------------------------- */
+
+/** Row returned by the `job_feed` security_invoker view (job + author + category). */
+export interface JobFeedRow extends Job {
+  author_name: string | null;
+  author_username: string | null;
+  author_avatar: string | null;
+  author_verified: boolean;
+  author_location: string | null;
+  author_rating: number | null;
+  category_slug: string | null;
+  category_name: string | null;
+}
+
+/** Result of the respond_contact_request RPC. */
+export interface ContactRespondResult {
+  status: ContactRequestStatus;
+  conversation_id: string | null;
+  already_processed?: boolean;
+}
+
+export interface AuthLoginInput {
+  email: string;
+  password: string;
+}
+
+export interface AuthSignupInput {
+  email: string;
+  password: string;
+  fullName: string;
+  username: string;
+}
+
+export interface ContactMessageInput {
+  message: string;
+}
+
+export interface ReportFormInput {
+  targetType: ReportTarget;
+  targetId: string;
+  reason: string;
+  details?: string | null;
+}
+
+export interface MessageFormInput {
+  body: string;
+}
+
+/** Client-side description of a file chosen for upload (size/mime validated before upload). */
+export interface UploadFileDescriptor {
+  name: string;
+  size: number;
+  type: string;
+}
+
+export interface VerificationSubmitInput {
+  docType: DocType;
+  file: UploadFileDescriptor;
+}
+
+export interface PasswordChangeInput {
+  password: string;
+}
+
+export interface PasswordResetInput {
+  email: string;
+}
+
+/** Admin form for a sponsored ad campaign (no billing, no invented stats). */
+export interface AdFormInput {
+  placement: AdPlacement;
+  title: string;
+  body?: string | null;
+  targetUrl: string;
+  imageUrl?: string | null;
+  status: AdStatus;
+  startsAt?: string | null;
+  endsAt?: string | null;
+}
+
+export interface SkillFormInput {
+  skill: string;
+}
+
+/** Conversation list entry enriched with the other participant + last message. */
+export interface ConversationSummary {
+  id: string;
+  last_message_at: string | null;
+  created_at: string;
+  other_user_id: string;
+  other_name: string | null;
+  other_avatar: string | null;
+  other_verified: boolean;
+  last_message_body: string | null;
+  unread_count: number;
+}
+
+/** Public person card used by people discovery. */
+export interface PersonCard {
+  id: string;
+  full_name: string | null;
+  username: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  location: string | null;
+  is_verified: boolean;
+  rating: number;
+  review_count: number;
+  completed_jobs: number;
+  skills: string[];
+}
+
+/** Admin dashboard overview counts (all values come from real queries). */
+export interface AdminOverview {
+  totalUsers: number;
+  verifiedUsers: number;
+  totalJobs: number;
+  openJobs: number;
+  openReports: number;
+  pendingVerifications: number;
+  activeAds: number;
+  pendingContactRequests: number;
+}
+
+/** Verification row joined with its documents for the admin review queue. */
+export interface VerificationWithDocs {
+  id: string;
+  profile_id: string;
+  status: VerificationStatus;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  profile_name: string | null;
+  profile_username: string | null;
+  documents: VerificationDocument[];
+}
+
+export interface ReportWithReporter {
+  id: string;
+  reporter_id: string;
+  target_type: ReportTarget;
+  target_id: string;
+  reason: string;
+  details: string | null;
+  status: ReportStatus;
+  resolved_at: string | null;
+  created_at: string;
+  reporter_name: string | null;
+}
+
+/** Feed filters applied client-side against the job_feed view. */
+export interface JobFeedFilters {
+  q?: string;
+  categorySlug?: string;
+  jobType?: JobType | "";
+  remote?: boolean;
+  location?: string;
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  sort?: "latest" | "budget" | "deadline";
+}
+
+export interface PeopleFilters {
+  q?: string;
+  location?: string;
+  skill?: string;
+  verifiedOnly?: boolean;
+}

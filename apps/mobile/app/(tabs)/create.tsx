@@ -12,12 +12,16 @@ import {
   type FieldErrors,
 } from "@kajkori/shared";
 import { colors, radius } from "../../constants/theme";
-import { IcCamera, IcSend } from "../../components/icons";
+import { useAuth } from "../../lib/auth";
+import { fetchCategories, publishJob } from "../../lib/api";
+import { IcSend } from "../../components/icons";
 
 type Errs = FieldErrors<"title" | "description" | "budget" | "deadline" | "location">;
 
+/** Create job post — real insert into jobs with validation + auth/verify gates. */
 export default function CreateScreen() {
   const router = useRouter();
+  const { user, profile, loading, backendReady } = useAuth();
   const [form, setForm] = useState<JobPostInput>({
     title: "",
     description: "",
@@ -31,23 +35,80 @@ export default function CreateScreen() {
     isRemote: false,
   });
   const [errors, setErrors] = useState<Errs>({});
+  const [busy, setBusy] = useState(false);
+  const [serverErr, setServerErr] = useState<string | null>(null);
 
   function set<K extends keyof JobPostInput>(key: K, value: JobPostInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
-  function submit() {
+  async function submit() {
+    setServerErr(null);
     const errs = validateJobPost(form);
     setErrors(errs);
     if (hasErrors(errs)) return;
-    Alert.alert(
-      "অ্যাকাউন্ট দরকার",
-      "পোস্ট করতে লগ ইন প্রয়োজন। এখনো কোনো পোস্ট তৈরি হয়নি — সৎভাবে জানাচ্ছি।",
-      [
-        { text: "পরে", style: "cancel" },
-        { text: "লগ ইন", onPress: () => router.push("/login") },
-      ],
+    if (loading) return;
+    if (!user) {
+      Alert.alert(
+        "অ্যাকাউন্ট দরকার",
+        "পোস্ট করতে লগ ইন প্রয়োজন। কোনো পোস্ট তৈরি হয়নি।",
+        [
+          { text: "পরে", style: "cancel" },
+          { text: "লগ ইন", onPress: () => router.push("/login") },
+        ],
+      );
+      return;
+    }
+    if (profile && !profile.is_verified) {
+      Alert.alert(
+        "পরিচয় যাচাই প্রয়োজন",
+        "কাজ পোস্ট করতে পরিচয় যাচাই সম্পন্ন করতে হবে। ওয়েব সংস্করণে প্রোফাইল থেকে ডকুমেন্ট জমা দিন।",
+        [{ text: "ঠিক আছে" }],
+      );
+      return;
+    }
+    if (!backendReady) {
+      setServerErr("ব্যাকএন্ড সংযুক্ত নয় — কোনো পোস্ট সংরক্ষিত হয়নি।");
+      return;
+    }
+    setBusy(true);
+    const categories = await fetchCategories();
+    const categoryId = categories.find((c) => c.slug === form.categorySlug)?.id ?? null;
+    const error = await publishJob(
+      {
+        title: form.title,
+        description: form.description,
+        categoryId,
+        budgetMin: form.budgetMin ?? null,
+        budgetMax: form.budgetMax ?? null,
+        budgetNote: form.budgetNote || null,
+        location: form.location || null,
+        deadline: form.deadline || null,
+        jobType: form.jobType,
+        isRemote: Boolean(form.isRemote),
+      },
+      user.id,
     );
+    setBusy(false);
+    if (error) {
+      setServerErr(error);
+      return;
+    }
+    Alert.alert("পোস্ট হয়েছে", "আপনার কাজটি প্রকাশিত হয়েছে।", [
+      { text: "ঠিক আছে", onPress: () => router.push("/(tabs)") },
+    ]);
+    setForm({
+      title: "",
+      description: "",
+      categorySlug: "",
+      budgetMin: null,
+      budgetMax: null,
+      budgetNote: "",
+      location: "",
+      deadline: "",
+      jobType: "one_time",
+      isRemote: false,
+    });
   }
 
   return (
@@ -168,15 +229,18 @@ export default function CreateScreen() {
         />
         {errors.deadline && <Text style={s.err}>{errors.deadline}</Text>}
 
-        <Pressable style={s.attachBtn}>
-          <IcCamera size={17} color={colors.inkSoft} />
-          <Text style={s.attachTxt}>ছবি যুক্ত করুন</Text>
+        <Pressable style={s.remoteRow} onPress={() => set("isRemote", !form.isRemote)}>
+          <View style={[s.checkbox, form.isRemote && s.checkboxOn]}>
+            {form.isRemote && <Text style={s.checkMark}>✓</Text>}
+          </View>
+          <Text style={s.remoteTxt}>রিমোট কাজ (ঘরে বসে করা যায়)</Text>
         </Pressable>
-        <Text style={s.hint}>ছবি সংযোগ Supabase Storage-এ Part 2-তে চালু হবে।</Text>
 
-        <Pressable style={s.submit} onPress={submit}>
+        {serverErr && <Text style={s.err}>{serverErr}</Text>}
+
+        <Pressable style={[s.submit, busy && { opacity: 0.6 }]} onPress={() => void submit()} disabled={busy}>
           <IcSend size={17} color="#fff" />
-          <Text style={s.submitTxt}>পোস্ট করুন</Text>
+          <Text style={s.submitTxt}>{busy ? "পোস্ট হচ্ছে…" : "পোস্ট করুন"}</Text>
         </Pressable>
         <Text style={s.footerNote}>এক অ্যাকাউন্টেই কাজ দিন ও কাজ নিন।</Text>
       </ScrollView>
@@ -222,20 +286,20 @@ const s = StyleSheet.create({
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipTxt: { fontSize: 13, fontWeight: "600", color: colors.inkSoft },
   chipTxtActive: { color: "#fff" },
-  attachBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#fff",
-    borderWidth: 1,
+  remoteRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 18 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
     borderColor: colors.borderStrong,
-    borderRadius: 10,
-    padding: 13,
-    marginTop: 18,
+    alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#fff",
   },
-  attachTxt: { fontSize: 14, fontWeight: "600", color: colors.inkSoft },
-  hint: { fontSize: 12, color: colors.muted, marginTop: 8, textAlign: "center" },
+  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkMark: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  remoteTxt: { fontSize: 14, color: colors.inkSoft, fontWeight: "600" },
   submit: {
     flexDirection: "row",
     alignItems: "center",
