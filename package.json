@@ -1,0 +1,15 @@
+{
+  "name": "kajkori",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @kajkori/web dev",
+    "build:web": "pnpm --filter @kajkori/web build",
+    "dev:mobile": "pnpm --filter @kajkori/mobile start",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
