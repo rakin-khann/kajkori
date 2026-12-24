@@ -32,12 +32,7 @@ export default function ProfileScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user]);
 
-  function needsAuth(what: string) {
-    Alert.alert("লগ ইন প্রয়োজন", `${what} করতে অ্যাকাউন্ট দরকার।`, [
-      { text: "পরে", style: "cancel" },
-      { text: "লগ ইন", onPress: () => router.push("/login") },
-    ]);
-  }
+
 
   if (loading) {
     return (
@@ -91,7 +86,7 @@ export default function ProfileScreen() {
             {profile?.is_verified && <IcVerified size={18} />}
           </View>
           <Text style={s.handle}>{profile?.username ? `@${profile.username}` : user.email}</Text>
-          <Text style={s.bio}>{profile?.bio || "এখনো জীবনবৃত্ত লেখা হয়নি। ওয়েব সংস্করণে সম্পাদনা করুন।"}</Text>
+            <Text style={s.bio}>{profile?.bio || "এখনো জীবনবৃত্ত লেখা হয়নি — প্রোফাইল সম্পাদনা থেকে যোগ করুন।"}</Text>
           <Text style={s.meta}>
             📍 {profile?.location || "অবস্থান নেই"} · যাচাই: {VERIFICATION_STATUS_LABELS[vStatus] ?? vStatus}
           </Text>
@@ -111,8 +106,8 @@ export default function ProfileScreen() {
           </View>
 
           <View style={s.actions}>
-            <Pressable style={s.primaryBtn} onPress={() => needsAuth("প্রোফাইল সম্পাদনা")}>
-              <Text style={s.primaryTxt}>প্রোফাইল সম্পাদনা (ওয়েব)</Text>
+            <Pressable style={s.primaryBtn} onPress={() => router.push("/edit-profile")}>
+              <Text style={s.primaryTxt}>প্রোফাইল সম্পাদনা</Text>
             </Pressable>
             <Pressable style={s.ghostBtn} onPress={() => router.push("/(tabs)/create")}>
               <Text style={s.ghostTxt}>নতুন পোস্ট</Text>
@@ -134,7 +129,8 @@ export default function ProfileScreen() {
           <View style={s.menu}>
             {[
               { label: "নোটিফিকেশন", icon: "🔔", action: () => router.push("/notifications") },
-              { label: "সাহায্য ও সাপোর্ট (ওয়েব)", icon: "❓", action: () => needsAuth("সাহায্য") },
+              { label: `পরিচয় যাচাই — ${VERIFICATION_STATUS_LABELS[vStatus] ?? vStatus}`, icon: "🪪", action: () => router.push("/verify") },
+              { label: "আগমনীয় অনুরোধ", icon: "📥", action: () => router.push("/requests") },
             ].map((m) => (
               <Pressable key={m.label} style={s.menuRow} onPress={m.action}>
                 <Text style={{ fontSize: 16 }}>{m.icon}</Text>

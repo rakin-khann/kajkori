@@ -1,6 +1,6 @@
 # KajKori — Build status
 
-_Last updated: 2026-12-24 (Part 1 complete)_
+_Last updated: 2026-12-24 (Part 1 ✅ · Part 2 ✅ · Part 2 correction pass ✅)_
 
 ## Part 1 — completed ✅
 
@@ -65,14 +65,52 @@ _Last updated: 2026-12-24 (Part 2 complete: DB + app code)_
 - No secrets in git: `.env.local`/`.env` gitignored; only URL + publishable key.
 - Verification documents: private bucket, owner/admin only; never rendered in public UI.
 
-## NOT RUN (blockers, stated honestly)
-- **Browser/REST/GoTrue end-to-end tests:** sandbox has no egress to `*.supabase.co` (curl exit 000) — auth flows (login, signup email, password reset), storage uploads from the browser, and Realtime subscriptions were **not executed** here. All DB behavior was verified via SQL harness (144/144); the app code typechecks and builds. First deploy: add the deploy URL to Supabase Auth allow-list (site_url/redirect) and verify the flows once.
-- **Android emulator/device run:** no emulator in this environment — Metro/typecheck verified only.
+## Part 2 correction pass — completed ✅ (2026-12-24)
 
-## Part 3 — remaining
+Corrective hardening pass on branch `arena/307da9d2-kajkori` — no new product
+features; live fixes, security hardening, native workflows, realtime.
+
+### Database (live) — fixes applied & regression-tested
+- **Test ad deactivated:** `স্পন্সরড: কোর্স সেন্টার` (right_sidebar, fixture-admin-created) set to `status='draft'` — row preserved, only the active flag changed. The other two ads untouched (one already draft; one active-but-expired window, therefore invisible).
+- **SECURITY DEFINER grant hardening** (migration `kajkori_part2_security_hardening` = repo `0005_…`): PUBLIC EXECUTE revoked from `delete_my_account`, `track_ad_impression/click`, `bump_job_contact_count`, `handle_new_user`, `set_updated_at`, `is_admin`, `is_suspended`, `is_verified_user`, `is_conversation_member`; explicit least-privilege grants (anon+authenticated where RLS/ads need them; postgres+service_role for trigger-only fns; `supabase_auth_admin` on `handle_new_user` for signup). All functions keep `SET search_path TO 'public'` (pg_catalog implicitly first — deliberately unchanged). Trigger/RPC regression: authenticated DML still fires every trigger (batch N2a/N2b).
+- **Duplicate-conversation fix** (migration `kajkori_part2_respond_reuse_conversation` = repo `0006_…`): `respond_contact_request` now reuses the existing 1:1 conversation between publisher+requester instead of creating a new one on every accept (the fixture held 3 duplicate a2↔a4 conversations — proof of the old bug; left in place, never deleted). Raise contract and JSON returns unchanged; grants tightened to authenticated+service_role.
+- **Migration reconciliation:** live history had 3 entries while the repo had 4 files. Repo `0003` content registered retroactively as `kajkori_part2_conversation_rls_fix` and repo `0004` as `kajkori_part2_storage_limits_account_deletion` — both idempotent (re-applied as proof). Fresh-DB replay order `0001→0006` now equals the live application order semantically; the only ordering difference (live applied 0003/0004 manually before registration) is documented in `docs/SUPABASE.md`.
+- **Fixture hygiene:** all 4 auth users are `@kajkori.test` fixtures; sole admin is a fixture — kept (never delete the only admin). All related fixture rows (jobs 7, conversations 3, notifications 15, ads 3, verification 1, …) preserved and documented; only the named test ad was deactivated.
+
+### Android (Expo) — real workflows added/fixed
+- **Conversation query fixes:** `conversation_members` uses `user_id` (was `profile_id` in 4 places) and `conversations` has no `job_id` (was selected anyway) — `fetchConversations` + `unreadCounts` rewritten; unread now counts *all* unseen messages (was max 1).
+- **Native verification workflow** (`app/verify.tsx`): status → start → upload (image via expo-image-picker, PDF via expo-document-picker — both pinned to the SDK 54 bundled versions) with shared size/MIME validation (≤5 MB, JPEG/PNG/WebP/PDF) **plus** bucket policy enforcement → submit → pending/approved/rejected with rejection reason → resubmit. Document URLs are never rendered (private bucket, no public links).
+- **Contact-request management** (`app/requests.tsx`): incoming list for my jobs, accept/reject through the existing `respond_contact_request` RPC (server-guarded, idempotent), accepted → navigates to the correct conversation (reused, never duplicated), processed requests keep a "open conversation" link; accept/reject notifications are DB-triggered and appear in `/notifications`.
+- **Native profile edit** (`app/edit-profile.tsx`): full name, username, bio, location, website, avatar upload (2 MB image cap, shared validators) — whitelisted fields only (`role`/`is_verified`/`rating`/`verification_status` can never be sent; DB privilege trigger is the backstop). The old "profile edit (web)" button that only showed a login alert even when logged in now opens the real screen; the dead "Help (web)" login-alert row was removed; new menu rows for verification status and incoming requests.
+- **Realtime messaging:** thread subscribes only to its own conversation (`postgres_changes` filtered by `conversation_id`, RLS-authorized), de-duplicates by id, marks incoming as read, unsubscribes on unmount/id change; messages list subscribes to visible new messages with debounced reload + unsubscribe on unmount/user change. Fallback: 5 s polling while realtime is not `SUBSCRIBED` (30 s when live).
+
+### Web (Next.js)
+- **Admin verification doc viewer** at `/admin/verification-doc/[id]`: middleware session gate + client `is_admin()` gate + RLS/storage policies server-side; **short-lived signed URLs (300 s)** generated on demand from the private `verification-docs` bucket; image and PDF preview; expiry countdown with re-sign button; the raw storage path is no longer rendered anywhere (removed a `data-doc` path leak and a dead link from the admin queue).
+- **Realtime messaging:** same subscription pattern as Android on `/messages` and `/messages/[id]` (subscribe only the open conversation in the thread; visible-message events on the list; channel cleanup; polling fallback).
+
+### Security audit (this pass)
+- Reviewed every SECURITY DEFINER function body + full grant list (53 public functions): `admin_set_suspension` self-verifies admin/no-self/reason; `respond_contact_request` verifies publisher + idempotency; `track_ad_*` window-guarded; all have `SET search_path`. Findings fixed: PUBLIC EXECUTE on 10 functions (hardened above), duplicate conversations (fixed), admin doc-viewer path leak (removed).
+- RLS spot-checks this pass: conversation/message isolation (member vs non-member vs admin non-member), read-status row ownership, notification ownership, contact-request insert (verified-only, open-only, dup-blocked), verification update policy (self-approve impossible; rejected→pending resubmit allowed), storage `verification-docs` (anon=0, non-admin user=0, owner=admin visible), ads (draft/expired excluded for anon), profile privilege trigger, signup→profile trigger.
+- Security Advisor: definer/RLS/search_path reviewed per above; **no warning was silenced by weakening security**. `password_hibp_enabled=false` and `password_min_length=6` (client enforces 8) are dashboard-only settings — no API parameter exists; documented as manual owner actions (see `docs/SUPABASE.md`).
+
+### Checks run (this pass)
+- `pnpm typecheck` → shared ✅ web ✅ mobile ✅ (0 errors).
+- `pnpm --filter web build` → ✅ production build, now **19 routes** (incl. `/admin/verification-doc/[id]`).
+- `npx expo export --platform android` → ✅ Metro bundle (1157 modules, Hermes bytecode).
+- DB regression harness (execute_query, all rolled back): **44/44 PASS** across batches N (grants/triggers/ad) 10, O (messaging/read/RPC/visibility/admin/deletion) 30, P (signup trigger, deletion isolation, dup request, doc access, is_admin) 6 — plus earlier Part 2 harness **144/144**.
+- New deps pinned: `expo-image-picker@17.0.11`, `expo-document-picker@14.0.8` (exactly the SDK 54 bundled versions); lockfile committed.
+
+## NOT RUN (blockers, stated honestly)
+- **Browser/REST/GoTrue end-to-end tests:** sandbox has no egress to `*.supabase.co` (curl exit 000) — auth flows (login, signup email, password reset), storage uploads from the browser, and **Realtime subscriptions were not executed** here. Realtime publication membership was verified via SQL (`supabase_realtime` publication covers `messages`, `notifications`, `contact_requests`, `conversations`); the subscription code typechecks and builds, but live event delivery is NOT RUN. First deploy: add the deploy URL to Supabase Auth allow-list (site_url/redirect) and verify flows once.
+- **`set role supabase_auth_admin` in SQL:** the connector's session cannot set that role (42501), so GoTrue's exact signup path was not simulated; the signup→profile trigger itself was verified by inserting `auth.users` as postgres (batch P1b ✅) and `handle_new_user` has an explicit grant.
+- **Android emulator/device run:** no emulator in this environment — typecheck + Metro export verified only.
+
+## Remaining (outside this corrective scope)
 - Deploy-time verification (auth allow-list, storage uploads, realtime), image optimization, performance/accessibility audit, Android release build/signing.
 
 ## Blocked / pending owner action
+- **Real owner as admin:** the connected GitHub account's verified e-mail has **no** matching `auth.users` row (all 4 live accounts are `@kajkori.test` fixtures), so ownership could not be assigned without guessing — and e-mails are never committed to this repo. Manual steps (see `docs/SUPABASE.md` → "Owner admin setup"): sign up once with the owner account, then run the staged `admin_roles` SQL with that user's UUID. The fixture admin is the **only** admin meanwhile — do not delete it before the owner admin exists.
+- **Auth dashboard settings (no API parameter):** enable leaked-password protection (`password_hibp_enabled`) and raise `password_min_length` to 8 (client already enforces 8) in Supabase Auth → Settings; review `site_url`/redirect URLs for the future deploy domain.
 - **Deployment:** deliberately not deployed (zero-cost policy — no production deploy without explicit owner approval).
 - **Linear:** connect the Linear integration to sync issues when ready.
 - **Domain:** none purchased, per policy.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { relativeTimeBn, toBnDigits, type ConversationSummary } from "@kajkori/shared";
 import { useAuth } from "../../lib/auth";
+import { getSupabase } from "../../lib/supabase";
 import { fetchConversations, type QueryError } from "../../lib/api";
 import AppShell from "../../components/app-shell";
 import Avatar from "../../components/avatar";
@@ -31,6 +32,26 @@ export default function MessagesPage() {
     if (!loading && user) void load();
     if (!loading && !user) setFetching(false);
   }, [loading, user, load]);
+
+  // Realtime: new messages visible to this user (RLS-scoped) → debounced
+  // list reload. Channel removed on unmount/user change; falls back to the
+  // focus/pull refresh above when realtime is unavailable.
+  useEffect(() => {
+    const sb = getSupabase();
+    if (!sb || !user) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = sb
+      .channel(`web-messages:${user.id}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void load(), 600);
+      })
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      void sb.removeChannel(channel);
+    };
+  }, [user, load]);
 
   if (loading) {
     return (

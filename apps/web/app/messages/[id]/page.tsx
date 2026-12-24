@@ -1,11 +1,12 @@
 "use client";
 
-/** Conversation thread — grouped bubbles, mark-read, poll refresh, send form. */
+/** Conversation thread — grouped bubbles, mark-read, realtime updates, send form. */
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { relativeTimeBn, validateMessage, type ConversationSummary, type Message, type Profile } from "@kajkori/shared";
 import { useAuth } from "../../../lib/auth";
+import { getSupabase } from "../../../lib/supabase";
 import {
   fetchConversations,
   fetchMessages,
@@ -58,13 +59,38 @@ export default function ConversationPage() {
     void load();
   }, [load]);
 
+  // Realtime: subscribe ONLY to this conversation (RLS-authorized channel).
+  // De-duplicates by id; removes the channel on unmount/id/user change.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const sb = getSupabase();
+    if (!sb || !user || !id) return;
+    const channel = sb
+      .channel(`web-thread:${id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${id}` },
+        (payload) => {
+          const incoming = payload.new as Message;
+          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          void markConversationRead(id);
+        },
+      )
+      .subscribe((status) => setLive(status === "SUBSCRIBED"));
+    return () => {
+      setLive(false);
+      void sb.removeChannel(channel);
+    };
+  }, [id, user]);
+
+  // Fallback polling: 5s when realtime unavailable, 30s (read receipts) when live.
   useEffect(() => {
     if (!user) return;
     const t = setInterval(() => {
       void fetchMessages(id).then(({ rows }) => setMessages(rows));
-    }, 5000);
+    }, live ? 30000 : 5000);
     return () => clearInterval(t);
-  }, [id, user]);
+  }, [id, user, live]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });

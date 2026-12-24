@@ -10,6 +10,7 @@ import type {
   PersonCard,
   Profile,
 } from "@kajkori/shared";
+import { validateImageUpload, validateVerificationDoc } from "@kajkori/shared";
 
 export interface MobileJobDraft {
   title: string;
@@ -105,23 +106,23 @@ export async function fetchConversations(userId: string): Promise<Res<Conversati
   const { data: members, error } = await supabase
     .from("conversation_members")
     .select("conversation_id, last_read_at")
-    .eq("profile_id", userId);
+    .eq("user_id", userId);
   if (error) return { rows: [], error: errMsg(error) };
   const rows = (members as { conversation_id: string; last_read_at: string | null }[] | null) ?? [];
   if (!rows.length) return { rows: [], error: null };
   const convIds = rows.map((r) => r.conversation_id);
   const readBy = new Map(rows.map((r) => [r.conversation_id, r.last_read_at]));
 
-  const { data: convs } = await supabase.from("conversations").select("id, job_id, created_at").in("id", convIds);
+  const { data: convs } = await supabase.from("conversations").select("id, last_message_at, created_at").in("id", convIds);
   const { data: otherMembers } = await supabase
     .from("conversation_members")
-    .select("conversation_id, profile_id")
+    .select("conversation_id, user_id")
     .in("conversation_id", convIds)
-    .neq("profile_id", userId);
+    .neq("user_id", userId);
   const otherByConv = new Map(
-    ((otherMembers as { conversation_id: string; profile_id: string }[] | null) ?? []).map((m) => [
+    ((otherMembers as { conversation_id: string; user_id: string }[] | null) ?? []).map((m) => [
       m.conversation_id,
-      m.profile_id,
+      m.user_id,
     ]),
   );
   const otherIds = [...new Set(otherByConv.values())];
@@ -133,6 +134,10 @@ export async function fetchConversations(userId: string): Promise<Res<Conversati
     for (const [conv, pid] of otherByConv) if (pid === p.id) profileByConv.set(conv, p);
   }
 
+  const convById = new Map(
+    ((convs as { id: string; last_message_at: string | null; created_at: string }[] | null) ?? []).map((c) => [c.id, c]),
+  );
+
   const { data: lastMsgs } = await supabase
     .from("messages")
     .select("id, conversation_id, sender_id, body, created_at")
@@ -140,29 +145,26 @@ export async function fetchConversations(userId: string): Promise<Res<Conversati
     .order("created_at", { ascending: false })
     .limit(100);
 
-  const latest = new Map<string, { body: string; created_at: string; sender_id: string }>();
-  for (const m of (lastMsgs as Message[] | null) ?? []) {
-    const cur = latest.get(m.conversation_id);
-    if (!cur || m.created_at > cur.created_at) {
-      latest.set(m.conversation_id, { body: m.body, created_at: m.created_at, sender_id: m.sender_id });
-    }
-  }
+  const msgs = (lastMsgs as Message[] | null) ?? [];
 
   const summaries: ConversationSummary[] = [];
-  for (const c of (convs as { id: string; job_id: string | null; created_at: string }[] | null) ?? []) {
-    const other = profileByConv.get(c.id);
-    const lm = latest.get(c.id);
-    const readAt = readBy.get(c.id);
-    const unread = lm && lm.sender_id !== userId && (!readAt || lm.created_at > readAt) ? 1 : 0;
+  for (const r of rows) {
+    const c = convById.get(r.conversation_id);
+    if (!c) continue;
+    const other = profileByConv.get(r.conversation_id);
+    const readAt = readBy.get(r.conversation_id);
+    const msgsInConv = msgs.filter((m) => m.conversation_id === r.conversation_id);
+    const last = msgsInConv[0]; // newest first
+    const unread = msgsInConv.filter((m) => m.sender_id !== userId && (!readAt || m.created_at > readAt)).length;
     summaries.push({
-      id: c.id,
-      last_message_at: lm?.created_at ?? null,
+      id: r.conversation_id,
+      last_message_at: c.last_message_at ?? last?.created_at ?? null,
       created_at: c.created_at,
       other_user_id: other?.id ?? "",
       other_name: other?.full_name ?? null,
       other_avatar: other?.avatar_url ?? null,
       other_verified: Boolean(other?.is_verified),
-      last_message_body: lm?.body ?? null,
+      last_message_body: last?.body ?? null,
       unread_count: unread,
     });
   }
@@ -355,7 +357,7 @@ export async function unreadCounts(userId: string): Promise<{ notifications: num
   if (!supabase) return { notifications: 0, messages: 0 };
   const [n, c] = await Promise.all([
     supabase.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", userId).is("read_at", null),
-    supabase.from("conversation_members").select("conversation_id, last_read_at").eq("profile_id", userId),
+    supabase.from("conversation_members").select("conversation_id, last_read_at").eq("user_id", userId),
   ]);
   const members = (c.data as { conversation_id: string; last_read_at: string | null }[] | null) ?? [];
   let messages = 0;
@@ -387,4 +389,202 @@ export async function isJobSaved(userId: string, jobId: string): Promise<boolean
     .eq("job_id", jobId)
     .maybeSingle();
   return Boolean(data);
+}
+
+/* ------------------------- Part 2 correction: contact responses ------------------------- */
+
+export interface IncomingRequest {
+  id: string;
+  status: string;
+  message: string | null;
+  created_at: string;
+  job_id: string;
+  job_title: string | null;
+  job_status: string | null;
+  requester_id: string;
+  requester_name: string | null;
+  requester_avatar: string | null;
+  requester_verified: boolean;
+  conversation_id: string | null;
+}
+
+const RESPOND_ERROR_MAP: Record<string, string> = {
+  not_authorized: "শুধু কাজের মালিক সিদ্ধান্ত নিতে পারবেন।",
+  job_closed: "কাজটি বন্ধ হয়ে গেছে — এখন গ্রহণ করা যাচ্ছে না।",
+  request_not_found: "অনুরোধটি খুঁজে পাওয়া যায়নি।",
+  not_authenticated: "লগ ইন প্রয়োজন।",
+  invalid_arguments: "অনুরোধটি সঠিক নয়।",
+};
+
+export async function respondContactRequest(
+  requestId: string,
+  accept: boolean,
+): Promise<{ result: import("@kajkori/shared").ContactRespondResult | null; error: string | null }> {
+  if (!supabase) return { result: null, error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const { data, error } = await supabase.rpc("respond_contact_request", {
+    p_request_id: requestId,
+    p_accept: accept,
+  });
+  if (error) return { result: null, error: RESPOND_ERROR_MAP[error.message] ?? error.message };
+  return { result: (data as import("@kajkori/shared").ContactRespondResult) ?? null, error: null };
+}
+
+export async function fetchIncomingRequests(userId: string): Promise<Res<IncomingRequest>> {
+  if (!supabase) return { rows: [], error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const { data, error } = await supabase
+    .from("contact_requests")
+    .select(
+      "id, status, message, created_at, conversation_id, job:jobs(id, title, status, publisher_id), requester:profiles!contact_requests_requester_id_fkey(id, full_name, avatar_url, is_verified)",
+    )
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) return { rows: [], error: errMsg(error) };
+  type Row = {
+    id: string;
+    status: string;
+    message: string | null;
+    created_at: string;
+    conversation_id: string | null;
+    job: { id: string; title: string; status: string; publisher_id: string } | null;
+    requester: { id: string; full_name: string | null; avatar_url: string | null; is_verified: boolean } | null;
+  };
+  const rows = ((data as unknown as Row[] | null) ?? [])
+    .filter((r) => r.job?.publisher_id === userId)
+    .map((r) => ({
+      id: r.id,
+      status: r.status,
+      message: r.message,
+      created_at: r.created_at,
+      job_id: r.job?.id ?? "",
+      job_title: r.job?.title ?? null,
+      job_status: r.job?.status ?? null,
+      requester_id: r.requester?.id ?? "",
+      requester_name: r.requester?.full_name ?? null,
+      requester_avatar: r.requester?.avatar_url ?? null,
+      requester_verified: Boolean(r.requester?.is_verified),
+      conversation_id: r.conversation_id,
+    }));
+  return { rows, error: null };
+}
+
+/* ------------------------- Part 2 correction: verification workflow ------------------------- */
+
+export interface MobileVerification {
+  id: string;
+  profile_id: string;
+  status: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  documents: { id: string; doc_type: string; storage_path: string; created_at: string }[];
+}
+
+export async function fetchMyVerification(profileId: string): Promise<{ row: MobileVerification | null; error: string | null }> {
+  if (!supabase) return { row: null, error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const { data, error } = await supabase
+    .from("user_verifications")
+    .select("*, verification_documents(id, doc_type, storage_path, created_at)")
+    .eq("profile_id", profileId)
+    .maybeSingle();
+  if (error) return { row: null, error: errMsg(error) };
+  return { row: (data as MobileVerification | null) ?? null, error: null };
+}
+
+export async function createVerification(profileId: string): Promise<{ id: string | null; error: string | null }> {
+  if (!supabase) return { id: null, error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const { data, error } = await supabase
+    .from("user_verifications")
+    .insert({ profile_id: profileId, status: "unsubmitted" })
+    .select("id")
+    .single();
+  if (error && error.code === "23505") {
+    const existing = await fetchMyVerification(profileId);
+    return { id: existing.row?.id ?? null, error: null };
+  }
+  return { id: (data as { id: string } | null)?.id ?? null, error: errMsg(error) };
+}
+
+export interface PickedFile {
+  uri: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+export async function uploadVerificationDoc(
+  verificationId: string,
+  profileId: string,
+  docType: string,
+  file: PickedFile,
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const v = validateVerificationDoc({
+    docType: docType as import("@kajkori/shared").DocType,
+    file: { name: file.name, size: file.size, type: file.type },
+  });
+  if (v.file) return { error: v.file };
+  const ext = file.name.split(".").pop()?.toLowerCase() || "bin";
+  const path = `${profileId}/${verificationId}-${Date.now()}.${ext}`;
+  const { error: upErr } = await supabase.storage.from("verification-docs").upload(path, file.uri, {
+    contentType: file.type,
+    upsert: false,
+  });
+  if (upErr) return { error: `আপলোড ব্যর্থ: ${upErr.message}` };
+  const { error } = await supabase.from("verification_documents").insert({
+    verification_id: verificationId,
+    doc_type: docType,
+    storage_path: path,
+  });
+  return { error: errMsg(error) };
+}
+
+export async function submitVerification(verificationId: string): Promise<string | null> {
+  if (!supabase) return "ব্যাকএন্ড সংযুক্ত নয়।";
+  const { error } = await supabase.from("user_verifications").update({ status: "pending" }).eq("id", verificationId);
+  if (error?.message.includes("verification_documents_required"))
+    return "কমপক্ষে একটি ডকুমেন্ট আপলোড করে তারপর জমা দিন।";
+  if (error?.code === "42501") return "এই অবস্থায় জমা দেওয়া যাচ্ছে না — নতুন ডকুমেন্ট যোগ করুন।";
+  return errMsg(error);
+}
+
+/* ------------------------- Part 2 correction: native profile edit ------------------------- */
+
+/** Only user-editable fields — never role/is_verified/rating/verification_status. */
+export interface ProfileEditPatch {
+  full_name?: string;
+  username?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
+  avatar_url?: string | null;
+}
+
+const PROFILE_EDITABLE_KEYS = new Set(["full_name", "username", "bio", "location", "website", "avatar_url"]);
+
+export async function updateOwnProfile(userId: string, patch: ProfileEditPatch): Promise<string | null> {
+  if (!supabase) return "ব্যাকএন্ড সংযুক্ত নয়।";
+  const safe: ProfileEditPatch = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (PROFILE_EDITABLE_KEYS.has(k)) (safe as Record<string, unknown>)[k] = v;
+  }
+  const { error } = await supabase.from("profiles").update(safe).eq("id", userId);
+  if (error && error.code === "42501") return "প্রিভিলেজড ঘরগুলো পরিবর্তন করা যায় না।";
+  if (error?.message.includes("privileged_profile_fields_protected"))
+    return "যাচাই, রেটিং বা ভূমিকা ঘর পরিবর্তন করা যায় না।";
+  return errMsg(error);
+}
+
+export async function uploadAvatar(userId: string, file: PickedFile): Promise<{ url: string | null; error: string | null }> {
+  if (!supabase) return { url: null, error: "ব্যাকএন্ড সংযুক্ত নয়।" };
+  const v = validateImageUpload({ name: file.name, size: file.size, type: file.type });
+  if (v.file) return { url: null, error: v.file };
+  const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+  const path = `${userId}/avatar-${Date.now()}.${ext}`;
+  const { error: upErr } = await supabase.storage.from("profile-media").upload(path, file.uri, {
+    contentType: file.type,
+    upsert: false,
+  });
+  if (upErr) return { url: null, error: `আপলোড ব্যর্থ: ${upErr.message}` };
+  const { data } = supabase.storage.from("profile-media").getPublicUrl(path);
+  return { url: data?.publicUrl ?? null, error: null };
 }

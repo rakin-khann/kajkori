@@ -7,9 +7,16 @@ import Avatar from "../../components/Avatar";
 import { colors, radius } from "../../constants/theme";
 import { useAuth } from "../../lib/auth";
 import { fetchMessages, markConversationRead, sendMessage } from "../../lib/api";
+import { supabase } from "../../lib/supabase";
 import { IcChevron, IcSend } from "../../components/icons";
 
-/** Conversation thread — real messages, send + 5s refresh, mark-read. */
+/**
+ * Conversation thread — real messages, send, mark-read, realtime updates.
+ * Subscribes ONLY to this conversation (postgres_changes filtered by
+ * conversation_id, RLS-authorized); falls back to polling when realtime is
+ * unavailable. Channel is removed on unmount/id change; incoming messages
+ * are de-duplicated by id.
+ */
 export default function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -18,6 +25,7 @@ export default function ThreadScreen() {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   const load = useCallback(async () => {
@@ -34,10 +42,35 @@ export default function ThreadScreen() {
     void load();
   }, [load]);
 
+  // Realtime for this conversation only; cleanup on id change/unmount.
   useEffect(() => {
-    const t = setInterval(() => void load(), 5000);
+    const sb = supabase;
+    if (!sb || !id) return;
+    const channel = sb
+      .channel(`thread:${id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${id}` },
+        (payload) => {
+          const incoming = payload.new as Message;
+          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          if (user) void markConversationRead(id);
+        },
+      )
+      .subscribe((status) => {
+        setLive(status === "SUBSCRIBED");
+      });
+    return () => {
+      setLive(false);
+      void sb.removeChannel(channel);
+    };
+  }, [id, user]);
+
+  // Fallback polling: fast when realtime is down, slow (read receipts) when live.
+  useEffect(() => {
+    const t = setInterval(() => void load(), live ? 30000 : 5000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, live]);
 
   async function send() {
     if (!user) {

@@ -14,6 +14,9 @@ export default function RootLayout() {
           <Stack.Screen name="login" options={{ presentation: "modal" }} />
           <Stack.Screen name="thread/[id]" options={{ presentation: "card" }} />
           <Stack.Screen name="contact/[id]" options={{ presentation: "modal" }} />
+          <Stack.Screen name="edit-profile" options={{ presentation: "modal" }} />
+          <Stack.Screen name="verify" options={{ presentation: "card" }} />
+          <Stack.Screen name="requests" options={{ presentation: "card" }} />
         </Stack>
       </AuthProvider>
     </SafeAreaProvider>
