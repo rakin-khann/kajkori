@@ -1,20 +1,68 @@
-import React, { useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Link, useRouter } from "expo-router";
-import { DEMO_JOBS, DEMO_PEOPLE, JOB_CATEGORIES, toBnDigits } from "@kajkori/shared";
+import { useFocusEffect } from "expo-router";
+import { JOB_CATEGORIES, toBnDigits, type JobFeedRow, type PersonCard } from "@kajkori/shared";
 import { BrandLockup, KMark } from "../../components/Brand";
 import Avatar from "../../components/Avatar";
 import JobCard from "../../components/JobCard";
 import AdSlot from "../../components/AdSlot";
 import { colors, radius } from "../../constants/theme";
+import { useAuth } from "../../lib/auth";
+import { fetchFeed, fetchFollowingPeople, fetchPeople, unreadCounts } from "../../lib/api";
 import { IcBell, IcBookmark, IcBriefcase, IcCamera, IcCheck, IcChevron, IcLocation } from "../../components/icons";
 
 const TABS = ["সব পোস্ট", "কাজ", "মানুষ", "ফলোয়িং"] as const;
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { user, profile, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<(typeof TABS)[number]>("সব পোস্ট");
+  const [jobs, setJobs] = useState<JobFeedRow[]>([]);
+  const [people, setPeople] = useState<PersonCard[]>([]);
+  const [following, setFollowing] = useState<PersonCard[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [badges, setBadges] = useState({ notifications: 0, messages: 0 });
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    const [f, p] = await Promise.all([fetchFeed(), fetchPeople(undefined, 6)]);
+    setError(f.error ?? p.error);
+    setJobs(f.rows);
+    setPeople(p.rows);
+    if (user) {
+      const [fol, b] = await Promise.all([fetchFollowingPeople(user.id), unreadCounts(user.id)]);
+      setFollowing(fol.rows);
+      setBadges(b);
+    } else {
+      setFollowing([]);
+      setBadges({ notifications: 0, messages: 0 });
+    }
+    setRefreshing(false);
+  }, [user]);
+
+  useEffect(() => {
+    if (!authLoading) void load();
+  }, [authLoading, load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!authLoading && user) void load();
+    }, [authLoading, user, load]),
+  );
+
+  const displayName = profile?.full_name || user?.email?.split("@")[0] || "ব্যবহারকারী";
+  const shownJobs = tab === "কাজ" ? jobs.filter((j) => j.status === "open") : jobs;
+
+  function contact(jobId: string) {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    router.push(`/contact/${jobId}`);
+  }
 
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
@@ -23,26 +71,30 @@ export default function HomeScreen() {
         <View style={s.headerActions}>
           <Pressable style={s.iconBtn} onPress={() => router.push("/notifications")} aria-label="নোটিফিকেশন">
             <IcBell size={21} color={colors.inkSoft} />
-            <View style={s.badge}>
-              <Text style={s.badgeTxt}>৫</Text>
-            </View>
+            {badges.notifications > 0 && (
+              <View style={s.badge}>
+                <Text style={s.badgeTxt}>{toBnDigits(badges.notifications)}</Text>
+              </View>
+            )}
           </Pressable>
           <Link href="/(tabs)/messages" aria-label="মেসেজ">
             <View style={s.iconBtn}>
               <Text style={{ fontSize: 17 }}>💬</Text>
-              <View style={s.badge}>
-                <Text style={s.badgeTxt}>৩</Text>
-              </View>
+              {badges.messages > 0 && (
+                <View style={s.badge}>
+                  <Text style={s.badgeTxt}>{toBnDigits(badges.messages)}</Text>
+                </View>
+              )}
             </View>
           </Link>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        <Text style={s.demoNote}>
-          ℹ️ এটি ইন্টারফেস প্রিভিউ — পোস্টগুলো নমুনা ডেটা, প্রকৃত ব্যবহারকারীর কাজ নয়।
-        </Text>
-
+      <ScrollView
+        contentContainerStyle={s.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
+      >
         {/* Hero banner */}
         <View style={s.hero}>
           <View style={s.heroCopy}>
@@ -69,20 +121,25 @@ export default function HomeScreen() {
         </View>
 
         {/* Composer */}
-        <Pressable style={s.composer} onPress={() => router.push("/(tabs)/create")}>
-          <Avatar name="রাকিন খান" size={40} />
-          <Text style={s.composerPrompt}>কী দরকার? একটা পোস্ট লিখুন…</Text>
+        <Pressable
+          style={s.composer}
+          onPress={() => router.push(user ? "/(tabs)/create" : "/login")}
+        >
+          <Avatar name={displayName} size={40} />
+          <Text style={s.composerPrompt}>
+            {user ? "কী দরকার? একটা পোস্ট লিখুন…" : "কাজ পোস্ট করতে লগ ইন করুন…"}
+          </Text>
         </Pressable>
         <View style={s.composerActions}>
-          <Pressable style={s.caBtn} onPress={() => router.push("/(tabs)/create")}>
+          <Pressable style={s.caBtn} onPress={() => router.push(user ? "/(tabs)/create" : "/login")}>
             <IcBriefcase size={17} color={colors.primary} />
             <Text style={s.caTxt}>কাজ পোস্ট</Text>
           </Pressable>
-          <Pressable style={s.caBtn} onPress={() => router.push("/(tabs)/create")}>
+          <Pressable style={s.caBtn} onPress={() => router.push("/(tabs)/discover")}>
             <IcCamera size={17} color={colors.success} />
             <Text style={s.caTxt}>ছবি যোগ</Text>
           </Pressable>
-          <Pressable style={s.caBtn} onPress={() => router.push("/(tabs)/create")}>
+          <Pressable style={s.caBtn} onPress={() => router.push("/(tabs)/discover")}>
             <IcLocation size={17} color={colors.indigo} />
             <Text style={s.caTxt}>লোকেশন</Text>
           </Pressable>
@@ -97,48 +154,111 @@ export default function HomeScreen() {
           ))}
         </View>
 
-        {tab !== "ফলোয়িং" ? (
-          DEMO_JOBS.map((j, i) => (
-            <View key={j.id}>
-              <JobCard post={j} onContact={() => router.push("/login")} />
-              {i === 1 && (
-                <View style={{ marginBottom: 12 }}>
-                  <AdSlot />
-                </View>
-              )}
-            </View>
-          ))
-        ) : (
+        {error && (
           <View style={s.empty}>
-            <Text style={s.emptyTitle}>আপনার ফলোয়িং এখনো খালি</Text>
-            <Text style={s.emptyTxt}>মানুষ খুঁজে ফলো করলে তাদের পোস্ট এখানে দেখা যাবে।</Text>
-            <Link href="/(tabs)/discover" style={{ marginTop: 12 }}>
-              <Text style={s.emptyLink}>মানুষ খুঁজুন →</Text>
+            <Text style={s.emptyTitle}>ডেটা আনা যায়নি</Text>
+            <Text style={s.emptyTxt}>{error}</Text>
+            <Pressable onPress={() => void load()} style={{ marginTop: 10 }}>
+              <Text style={s.emptyLink}>আবার চেষ্টা করুন →</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {!error && tab !== "মানুষ" && tab !== "ফলোয়িং" && shownJobs.length === 0 && (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>এখনো কোনো কাজ যোগ হয়নি</Text>
+            <Text style={s.emptyTxt}>প্রথম কাজটি আপনিই পোস্ট করতে পারেন।</Text>
+            <Link href="/(tabs)/create" style={{ marginTop: 12 }}>
+              <Text style={s.emptyLink}>কাজ পোস্ট করুন →</Text>
             </Link>
           </View>
         )}
 
-        {/* People online */}
-        <View style={s.card}>
-          <Text style={s.cardTitle}>অনলাইন এখন</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 14 }}>
-              {DEMO_PEOPLE.filter((p) => p.online).map((p) => (
-                <View key={p.id} style={{ alignItems: "center", width: 72 }}>
-                  <Avatar name={p.name} size={48} online />
-                  <Text style={s.personName} numberOfLines={1}>
-                    {p.name.split(" ")[0]}
-                  </Text>
+        {!error && tab === "মানুষ" && people.length === 0 && (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>কোনো মানুষ পাওয়া যায়নি</Text>
+            <Text style={s.emptyTxt}>ডেটাবেসে এখনো কেউ যোগ দেয়নি।</Text>
+          </View>
+        )}
+
+        {!error && tab === "ফলোয়িং" &&
+          (!user ? (
+            <View style={s.empty}>
+              <Text style={s.emptyTitle}>ফলোয়িং দেখতে লগ ইন করুন</Text>
+              <Pressable onPress={() => router.push("/login")} style={{ marginTop: 10 }}>
+                <Text style={s.emptyLink}>লগ ইন →</Text>
+              </Pressable>
+            </View>
+          ) : following.length === 0 ? (
+            <View style={s.empty}>
+              <Text style={s.emptyTitle}>আপনার ফলোয়িং এখনো খালি</Text>
+              <Text style={s.emptyTxt}>মানুষ খুঁজে ফলো করলে তাদের কাজ এখানে দেখা যাবে।</Text>
+              <Link href="/(tabs)/discover" style={{ marginTop: 12 }}>
+                <Text style={s.emptyLink}>মানুষ খুঁজুন →</Text>
+              </Link>
+            </View>
+          ) : null)}
+
+        {(tab === "সব পোস্ট" || tab === "কাজ") &&
+          shownJobs.map((j, i) => (
+            <View key={j.id}>
+              <JobCard post={j} onContact={() => contact(j.id)} />
+              {i === 1 && (
+                <View style={{ marginBottom: 12 }}>
+                  <AdSlot variant="mobile_feed" />
                 </View>
-              ))}
-              <View style={{ alignItems: "center", justifyContent: "center" }}>
-                <View style={s.moreCount}>
-                  <Text style={s.moreCountTxt}>+{toBnDigits(42)}</Text>
-                </View>
+              )}
+            </View>
+          ))}
+
+        {tab === "মানুষ" &&
+          people.map((p) => (
+            <View key={p.id} style={s.personCard}>
+              <Avatar name={p.full_name || "ব্যবহারকারী"} size={46} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.personName}>{p.full_name || "নাম নেই"}</Text>
+                <Text style={s.personSub} numberOfLines={1}>
+                  {p.location || p.bio || "প্রোফাইল"}
+                </Text>
+              </View>
+              <Pressable style={s.followBtn} onPress={() => router.push("/(tabs)/discover")}>
+                <Text style={s.followTxt}>দেখুন</Text>
+              </Pressable>
+            </View>
+          ))}
+
+        {tab === "ফলোয়িং" &&
+          user &&
+          following.map((p) => (
+            <View key={p.id} style={s.personCard}>
+              <Avatar name={p.full_name || "ব্যবহারকারী"} size={46} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.personName}>{p.full_name || "নাম নেই"}</Text>
+                <Text style={s.personSub} numberOfLines={1}>
+                  {p.location || p.bio || "প্রোফাইল"}
+                </Text>
               </View>
             </View>
-          </ScrollView>
-        </View>
+          ))}
+
+        {/* Recent people */}
+        {tab !== "মানুষ" && people.length > 0 && (
+          <View style={s.card}>
+            <Text style={s.cardTitle}>সাম্প্রতিক যোগ দেওয়া মানুষ</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: "row", gap: 14 }}>
+                {people.map((p) => (
+                  <View key={p.id} style={{ alignItems: "center", width: 72 }}>
+                    <Avatar name={p.full_name || "ব্যবহারকারী"} size={48} />
+                    <Text style={s.personName} numberOfLines={1}>
+                      {(p.full_name || "মানুষ").split(" ")[0]}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        )}
 
         {/* Categories */}
         <View style={s.card}>
@@ -151,13 +271,6 @@ export default function HomeScreen() {
             ))}
           </View>
         </View>
-
-        {/* Saved shortcut */}
-        <Pressable style={s.savedRow} onPress={() => router.push("/login")}>
-          <IcBookmark size={18} color={colors.primary} />
-          <Text style={s.savedTxt}>সেভ করা পোস্ট দেখুন</Text>
-          <IcChevron size={16} color={colors.muted} />
-        </Pressable>
 
         <Text style={s.footer}>KajKori · কাজ হোক সহজে</Text>
       </ScrollView>
@@ -202,17 +315,6 @@ const s = StyleSheet.create({
   },
   badgeTxt: { color: "#fff", fontSize: 10, fontWeight: "700" },
   content: { padding: 14, paddingBottom: 40 },
-  demoNote: {
-    fontSize: 12.5,
-    color: "#8A5A12",
-    backgroundColor: colors.warningSoft,
-    borderWidth: 1,
-    borderColor: "#F4DFBC",
-    borderRadius: radius.md,
-    padding: 10,
-    marginBottom: 12,
-    lineHeight: 19,
-  },
   hero: {
     backgroundColor: "#12245C",
     borderRadius: radius.xl,
@@ -298,16 +400,21 @@ const s = StyleSheet.create({
     marginBottom: 12,
   },
   cardTitle: { fontSize: 15, fontWeight: "700", color: colors.ink, marginBottom: 12 },
-  personName: { fontSize: 11.5, color: colors.inkSoft, marginTop: 5 },
-  moreCount: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.canvas,
+  personCard: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 12,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: 13,
+    marginBottom: 10,
   },
-  moreCountTxt: { fontSize: 12, fontWeight: "700", color: colors.muted },
+  personName: { fontSize: 13.5, fontWeight: "700", color: colors.ink },
+  personSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  followBtn: { backgroundColor: colors.primarySoft, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 15 },
+  followTxt: { color: colors.primary, fontWeight: "700", fontSize: 13 },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     backgroundColor: colors.primarySoft,
@@ -316,17 +423,5 @@ const s = StyleSheet.create({
     paddingHorizontal: 13,
   },
   chipTxt: { fontSize: 12.5, fontWeight: "600", color: colors.primaryDark },
-  savedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 14,
-    marginBottom: 14,
-  },
-  savedTxt: { flex: 1, fontSize: 13.5, fontWeight: "600", color: colors.inkSoft },
   footer: { textAlign: "center", color: colors.muted, fontSize: 11.5, marginBottom: 8 },
 });

@@ -17,10 +17,10 @@ KajKori is a Bangladesh-first **social job marketplace**: people post jobs, find
 ## Monorepo
 | Path | What |
 | --- | --- |
-| `apps/web` | Next.js 15 + TypeScript social feed website (16 routes, production build passes) |
+| `apps/web` | Next.js 15 + TypeScript social feed website (17 routes + admin, production build passes) |
 | `apps/mobile` | Expo 54 + React Native Android app (bottom tabs, native screens — no WebView) |
-| `packages/shared` | Shared types, validation, Bengali formatting utils, design tokens, demo data |
-| `supabase/migrations` | Full Part 1 schema + RLS, applied to project `iykgnxnczistcalgexmn` |
+| `packages/shared` | Shared types, validation (Part 2 validators included), Bengali formatting utils, design tokens, labelled demo data |
+| `supabase/migrations` | Part 1 + Part 2 marketplace schema/RLS/RPCs (0001–0004), applied to project `iykgnxnczistcalgexmn` |
 | `docs/` | Build status, Supabase integration & security notes |
 
 ## Getting started
@@ -37,6 +37,11 @@ pnpm build:web      # production build
 - Custom geometric **K lettermark** with a check-stroke leg (work → task done → progress).
 - Three-column social layout: sidebar navigation with counters, `Ctrl+K` search, feed composer, job posts with **কাজটি করতে চাই** one-tap contact request, right rail (trending, online people, categories).
 - Four **reserved sponsored placements** (sidebar card, in-feed, banner, mobile) — clearly labelled স্পন্সরড, inert until admins enable campaigns.
+
+## Part 2 status (2026-12-24)
+- **DB: 144/144 SQL tests PASS** (RLS, workflows, counters, storage limits, RPCs incl. account deletion).
+- **Web + mobile app code: wired to live Supabase** (auth, feed, contact, messaging, notifications, verification upload, reports/admin, sponsored ads). `pnpm typecheck` ✅ ×3, `pnpm build:web` ✅.
+- Honest gaps: browser/GoTrue/Realtime E2E not runnable from this sandbox (no egress) — see `docs/BUILD_STATUS.md` "NOT RUN".
 
 ## Development rules
 - Never commit API secrets, service-role keys or DB passwords.

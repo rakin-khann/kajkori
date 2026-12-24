@@ -73,3 +73,49 @@ export function colorInkFor(key: string): string {
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
   return `hsl(${h % 360}, 55%, 34%)`;
 }
+
+/* ------------------------- Part 2: live backend helpers ------------------------- */
+
+import type { AppNotification, NotificationType } from "./types";
+
+/** Route a notification should open when clicked (data-driven, honest targets). */
+export function notificationRoute(n: Pick<AppNotification, "type" | "data">): string {
+  const data = (n.data ?? {}) as Record<string, unknown>;
+  switch (n.type as NotificationType) {
+    case "contact_request":
+      if (data.status === "accepted" || data.status === "rejected") return "/my-jobs";
+      return data.job_id ? `/find-work/${String(data.job_id)}` : "/my-jobs";
+    case "message":
+      return "/messages";
+    case "job_application":
+    case "job_status":
+      return data.job_id ? `/my-jobs` : "/my-jobs";
+    case "review":
+      return "/profile";
+    case "system":
+    default:
+      return "/notifications";
+  }
+}
+
+/** Bengali date, e.g. "২৪ ডিসেম্বর ২০২৬". */
+export function formatDateBn(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("bn-BD", { year: "numeric", month: "long", day: "numeric" });
+}
+
+/** Notification type → short Bengali label used by the UI icon/aria. */
+export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
+  contact_request: "যোগাযোগের অনুরোধ",
+  message: "নতুন বার্তা",
+  job_application: "কাজের আবেদন",
+  job_status: "কাজের আপডেট",
+  review: "নতুন রিভিউ",
+  system: "সিস্টেম বিজ্ঞপ্তি",
+};
+
+export function countUnread(notifications: Pick<AppNotification, "read_at">[]): number {
+  return notifications.filter((n) => !n.read_at).length;
+}

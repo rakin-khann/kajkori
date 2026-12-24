@@ -1,175 +1,148 @@
 "use client";
 
-/** Settings foundation: account, notifications, privacy, language tabs. */
-import { useState } from "react";
+/**
+ * Settings — change password (real GoTrue update) and account deletion
+ * (delete_my_account RPC: removes the auth user; everything cascades).
+ */
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { validatePasswordChange } from "@kajkori/shared";
+import { useAuth } from "../../lib/auth";
+import { getSupabase } from "../../lib/supabase";
 import AppShell from "../../components/app-shell";
-import { IconBell, IconGlobe, IconLock, IconUser } from "../../components/icons";
-
-type Tab = "account" | "notifications" | "privacy" | "language";
-
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  { id: "account", label: "অ্যাকাউন্ট", icon: <IconUser /> },
-  { id: "notifications", label: "নোটিফিকেশন", icon: <IconBell /> },
-  { id: "privacy", label: "গোপনীয়তা", icon: <IconLock /> },
-  { id: "language", label: "ভাষা", icon: <IconGlobe /> },
-];
-
-function Switch({ defaultOn = false, label }: { defaultOn?: boolean; label: string }) {
-  const [on, setOn] = useState(defaultOn);
-  return (
-    <button
-      className="switch"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => setOn((v) => !v)}
-    />
-  );
-}
+import EmptyState from "../../components/empty-state";
+import { IconLock, IconTrash, IconUser } from "../../components/icons";
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<Tab>("account");
+  const { user, signOut, loading } = useAuth();
+  const [password, setPassword] = useState("");
+  const [pwErr, setPwErr] = useState<string | null>(null);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwOk, setPwOk] = useState(false);
+
+  const [confirmText, setConfirmText] = useState("");
+  const [delBusy, setDelBusy] = useState(false);
+  const [delErr, setDelErr] = useState<string | null>(null);
+
+  async function changePassword(e: FormEvent) {
+    e.preventDefault();
+    setPwOk(false);
+    setPwErr(null);
+    const v = validatePasswordChange({ password });
+    if (v.password) {
+      setPwErr(v.password);
+      return;
+    }
+    const sb = getSupabase();
+    if (!sb) {
+      setPwErr("ব্যাকএন্ড সংযুক্ত নয়।");
+      return;
+    }
+    setPwBusy(true);
+    const { error } = await sb.auth.updateUser({ password });
+    setPwBusy(false);
+    if (error) {
+      setPwErr(`পাসওয়ার্ড আপডেট ব্যর্থ: ${error.message}`);
+      return;
+    }
+    setPassword("");
+    setPwOk(true);
+  }
+
+  async function deleteAccount() {
+    setDelErr(null);
+    if (confirmText !== "মুছুন") {
+      setDelErr("নিশ্চিত করতে “মুছুন” লিখুন।");
+      return;
+    }
+    const sb = getSupabase();
+    if (!sb) {
+      setDelErr("ব্যাকএন্ড সংযুক্ত নয়।");
+      return;
+    }
+    setDelBusy(true);
+    const { error } = await sb.rpc("delete_my_account");
+    setDelBusy(false);
+    if (error) {
+      setDelErr(`অ্যাকাউন্ট মোছা যায়নি: ${error.message}`);
+      return;
+    }
+    await signOut();
+    window.location.href = "/";
+  }
+
+  if (loading) {
+    return (
+      <AppShell wide>
+        <div className="skel" style={{ height: 200 }} />
+      </AppShell>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AppShell wide>
+        <EmptyState icon={<IconUser />} title="সেটিংস দেখতে লগ ইন করুন">
+          <Link href="/login" className="btn btnPrimary">
+            লগ ইন
+          </Link>
+        </EmptyState>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell wide>
-      <div className="pageHead card sectionCard">
-        <div>
-          <h1>সেটিংস</h1>
-          <p>অ্যাকাউন্ট, নোটিফিকেশন ও গোপনীয়তা নিয়ন্ত্রণ করুন।</p>
-        </div>
+      <div className="pageHead">
+        <h1>সেটিংস</h1>
+        <p>অ্যাকাউন্ট নিরাপত্তা ও তথ্য নিয়ন্ত্রণ।</p>
       </div>
 
-      <div className="settingsLayout">
-        <nav className="settingsNav card" aria-label="সেটিংস বিভাগ">
-          {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
-              {t.icon} {t.label}
-            </button>
-          ))}
-        </nav>
+      <section className="card sectionCard">
+        <h2 className="sectionTitle">
+          <IconLock width={18} height={18} /> পাসওয়ার্ড পরিবর্তন
+        </h2>
+        <form className="stack" onSubmit={changePassword}>
+          <label className="field">
+            <span className="fieldLabel">নতুন পাসওয়ার্ড</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="৮+ অক্ষর, বড়-ছোট হাতের অক্ষর ও সংখ্যা"
+            />
+          </label>
+          {pwErr && <span className="fieldErr">{pwErr}</span>}
+          {pwOk && <span className="formNote">✅ পাসওয়ার্ড আপডেট হয়েছে।</span>}
+          <button className="btn btnPrimary" disabled={pwBusy}>
+            {pwBusy ? "আপডেট হচ্ছে…" : "পাসওয়ার্ড আপডেট"}
+          </button>
+        </form>
+      </section>
 
-        <section className="card sectionCard">
-          {tab === "account" && (
-            <>
-              <h2>অ্যাকাউন্ট</h2>
-              <label className="field">
-                <span>পূর্ণ নাম</span>
-                <input defaultValue="রাকিন খান" />
-              </label>
-              <label className="field" style={{ marginTop: 12 }}>
-                <span>ইউজারনেম</span>
-                <input defaultValue="rakin" />
-              </label>
-              <label className="field" style={{ marginTop: 12 }}>
-                <span>ইমেইল</span>
-                <input type="email" defaultValue="rakin@example.com" disabled />
-              </label>
-              <p className="formNote" style={{ marginTop: 14 }}>
-                ইমেইল পরিবর্তন ও পাসওয়ার্ড রিসেট Supabase Auth-এ সংযোগের পর চালু হবে। এখন কোনো পরিবর্তন সংরক্ষিত হচ্ছে না।
-              </p>
-              <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-                <button className="btn btnPrimary">সংরক্ষণ</button>
-                <button className="btn btnGhost">বাতিল</button>
-              </div>
-            </>
-          )}
+      <section className="card sectionCard">
+        <h2 className="sectionTitle">ইমেইল</h2>
+        <p className="formNote">{user.email}</p>
+      </section>
 
-          {tab === "notifications" && (
-            <>
-              <h2>নোটিফিকেশন</h2>
-              <div className="settingRow">
-                <div>
-                  <b>কন্টাক্ট রিকোয়েস্ট</b>
-                  <small>কেউ কাজে আগ্রহ দেখালে জানাবে</small>
-                </div>
-                <Switch defaultOn label="কন্টাক্ট রিকোয়েস্ট নোটিফিকেশন" />
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>নতুন মেসেজ</b>
-                  <small>মেসেজ এলে সতর্কতা পাবেন</small>
-                </div>
-                <Switch defaultOn label="মেসেজ নোটিফিকেশন" />
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>কাজের সুপারিশ</b>
-                  <small>আপনার দক্ষতার সঙ্গে মানানসই কাজ</small>
-                </div>
-                <Switch label="কাজের সুপারিশ" />
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>ইমেইল ডাইজেস্ট</b>
-                  <small>সপ্তাহে একবার সংক্ষিপ্ত সারসংক্ষেপ</small>
-                </div>
-                <Switch label="ইমেইল ডাইজেস্ট" />
-              </div>
-            </>
-          )}
-
-          {tab === "privacy" && (
-            <>
-              <h2>গোপনীয়তা ও নিরাপত্তা</h2>
-              <div className="settingRow">
-                <div>
-                  <b>প্রোফাইল সার্চে দেখা যাক</b>
-                  <small>অনুসন্ধানে আপনার প্রোফাইল এখানে আসবে</small>
-                </div>
-                <Switch defaultOn label="সার্চে প্রোফাইল" />
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>অনলাইন অবস্থা দেখান</b>
-                  <small>অন্যরা দেখতে পাবেন আপনি অনলাইন আছেন কিনা</small>
-                </div>
-                <Switch defaultOn label="অনলাইন অবস্থা" />
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>যাচাইকরণ ডকুমেন্ট</b>
-                  <small>এনআইডি/পাসপোর্ট সবসময় ব্যক্তিগত ভাণ্ডারে থাকে — কখনো প্রকাশিত হয় না</small>
-                </div>
-                <span className="chip">🔒 সবসময় ব্যক্তিগত</span>
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>অ্যাকাউন্ট মুছে ফেলা</b>
-                  <small>এই কাজটি অপরিবর্তনীয় — Part 2-তে যাচাইসহ চালু হবে</small>
-                </div>
-                <button className="btn btnGhost btnSm" disabled>
-                  মুছে ফেলুন
-                </button>
-              </div>
-            </>
-          )}
-
-          {tab === "language" && (
-            <>
-              <h2>ভাষা</h2>
-              <div className="settingRow">
-                <div>
-                  <b>ইন্টারফেস ভাষা</b>
-                  <small>বাংলা প্রাথমিক; ইংরেজি সমর্থনের ভিত্তি তৈরি</small>
-                </div>
-                <select defaultValue="bn" style={{ padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border-strong)" }}>
-                  <option value="bn">বাংলা</option>
-                  <option value="en" disabled>
-                    English (ভবিষ্যতে)
-                  </option>
-                </select>
-              </div>
-              <div className="settingRow">
-                <div>
-                  <b>সংখ্যা ও মুদ্রা</b>
-                  <small>৳ এবং বাংলা সংখ্যা (১২৩ → ১২৩)</small>
-                </div>
-                <span className="chip">বাংলা</span>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
+      <section className="card sectionCard dangerZone">
+        <h2 className="sectionTitle">
+          <IconTrash width={18} height={18} /> বিপজ্ঞামক এলাকা — অ্যাকাউন্ট মুছুন
+        </h2>
+        <p className="formNote">
+          অ্যাকাউন্ট মুছলে প্রোফাইল, কাজ, মেসেজ, রিভিউ ও সব সংশ্লিষ্ট তথ্য স্থায়ীভাবে মুছে যাবে এবং আর ফিরে পাওয়া যাবে না।
+          এটি পূর্বাবস্থায় ফিরিয়ে আনা যায় না।
+        </p>
+        <label className="field">
+          <span className="fieldLabel">নিশ্চিত করতে লিখুন: <b>মুছুন</b></span>
+          <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="মুছুন" />
+        </label>
+        {delErr && <span className="fieldErr">{delErr}</span>}
+        <button className="btn btnDanger" onClick={() => void deleteAccount()} disabled={delBusy}>
+          {delBusy ? "মুছা হচ্ছে…" : "আমার অ্যাকাউন্ট স্থায়ীভাবে মুছুন"}
+        </button>
+      </section>
     </AppShell>
   );
 }

@@ -35,17 +35,42 @@ _Last updated: 2026-12-24 (Part 1 complete)_
 - `pnpm build:web` → Next.js production build, 16 routes, no type errors ✅
 - Security review of client code: no service-role keys, no fake auth/payments/verification, verification documents never exposed publicly.
 
-## Part 2 — remaining
-- Live feed from `jobs`/`profiles` (infinite scroll, FTS search), working composer insert.
-- Contact request accept/reject flows + notifications table writes.
-- Messaging with Supabase Realtime; notification writes + read state.
-- Verification workflow (document upload to private bucket, admin review UI).
-- Applications, reviews/ratings, reports & admin moderation console.
-- Sponsored ads admin CRUD + rendering live ads into the four reserved placements.
-- Full Supabase Auth session wiring in web/mobile (foundation + env in place).
+## Part 2 — completed ✅ (marketplace)
+
+_Last updated: 2026-12-24 (Part 2 complete: DB + app code)_
+
+### Database (live, free tier) — applied & tested
+- Migration `kajkori_part2_marketplace` (repo `supabase/migrations/0002_…`): **22 tables, 61 RLS policies, 9 storage policies, 51 functions, 1 view** — likes/comments/reviews/follows, verification workflow, conversations/notifications, reports/admin moderation, sponsored ads (4 placements), `job_feed` view, realtime on messages/notifications/contact_requests/conversations.
+- `0003_…conversation_rls_fix.sql` — every post-apply security/behavior fix (conversation member join fix, verification status guards, report reason length, trigger depth guards, `reviews_unique_pair_job`, notification_type enum).
+- `0004_…storage_limits_account_deletion.sql` — live-synced storage bucket limits (job-attachments 2 MB, profile-media 2 MB, verification-docs 5 MB + pdf, private) + `delete_my_account()` SECURITY DEFINER RPC.
+- Enums: `doc_type`, `verification_status`, `report_status`, `ad_status`, `ad_placement`, `report_target`, `notification_type`.
+- Key RPCs: `respond_contact_request(uuid,boolean)` (idempotent, closed-guard, opens conversation+members), `admin_set_suspension`, `track_ad_impression/click`, `delete_my_account`.
+- **Test harness (execute_query, project `iykgnxnczistcalgexmn`): 144/144 PASS** — batches B(11) C(13) D(18) E(10) F(4) G(21) H(16) I(11) J(8) K(12) L(12) + M(8, account deletion). still_failing=0. Temp test tables dropped after the run.
+
+### Web app (Next.js) — 16+ routes, production build passes
+- Real auth (`lib/auth.tsx`): session, profile, isAdmin (from `admin_roles` own-row read — never metadata), sign-in/up/out, password reset, email-confirmation-aware signup.
+- Full data layer `lib/api.ts`: feed/jobs (job_feed), contact requests + RPC respond, conversations/messages (poll + mark-read), notifications, people/profiles/skills/reviews/follows, verification + storage upload, saved/likes, reports, sponsored ads + impression/click tracking, admin (overview, verification queue, reports, moderation, jobs, ads), home stats.
+- Pages wired to real data: home (hero + stats + composer + feed + right rail), find-work (filters/search/sort/pagination/infinite scroll), job detail, my-jobs (accept/reject), messages list + thread, notifications (mark read), saved, my profile (edit/skills/verification upload+submit), public profile (skills/reviews/follow/report), find-people, settings (password change + account deletion), login/signup (validation + honest confirm states), `/admin` (6 tabs), help.
+- Components: app-shell (session + real unread badges, 30 s poll), feed browser, job-post-card (real like/save/contact), search overlay (Ctrl+K, real queries), 3 modals (publish/contact/report with full validation), ad-slot (live ads only, honest empty), skeletons/empty/error-retry, verify-badge.
+- `middleware.ts` gates `/admin` on the session cookie + client `is_admin()` check (RLS still enforces server-side).
+- Checks: `pnpm typecheck` ✅ (shared/web/mobile), `pnpm build:web` ✅ (17 routes + middleware).
+
+### Android (Expo) — typecheck passes
+- `@supabase/supabase-js@2.121.0` + `@react-native-async-storage/async-storage@3.2.1` (pinned, lockfile committed); `lib/supabase.ts` (publishable key only), `lib/auth.tsx` (real session/profile), `lib/api.ts` data layer.
+- All 5 tabs wired: home (live feed tabs + real unread badges + pull-to-refresh), discover (debounced real search + follow toggle), create (validated insert with login/verification gates), messages (real threads → `thread/[id]` with send + poll), profile (real stats/skills/verification status + logout).
+- Plus `/login` (real sign-in **and** sign-up modes), `/notifications` (real list + mark-all-read), `/contact/[id]` (contact-request composer).
+
+### Honest-state audit
+- No fake auth/sessions/badges/online-status/counts: demo data only in `packages/shared/src/demo.ts` (clearly labelled, web/mobile no longer render it as real).
+- No secrets in git: `.env.local`/`.env` gitignored; only URL + publishable key.
+- Verification documents: private bucket, owner/admin only; never rendered in public UI.
+
+## NOT RUN (blockers, stated honestly)
+- **Browser/REST/GoTrue end-to-end tests:** sandbox has no egress to `*.supabase.co` (curl exit 000) — auth flows (login, signup email, password reset), storage uploads from the browser, and Realtime subscriptions were **not executed** here. All DB behavior was verified via SQL harness (144/144); the app code typechecks and builds. First deploy: add the deploy URL to Supabase Auth allow-list (site_url/redirect) and verify the flows once.
+- **Android emulator/device run:** no emulator in this environment — Metro/typecheck verified only.
 
 ## Part 3 — remaining
-- End-to-end testing, RLS policy tests, performance/accessibility audit, image optimization, error boundaries, final documentation.
+- Deploy-time verification (auth allow-list, storage uploads, realtime), image optimization, performance/accessibility audit, Android release build/signing.
 
 ## Blocked / pending owner action
 - **Deployment:** deliberately not deployed (zero-cost policy — no production deploy without explicit owner approval).
@@ -53,4 +78,4 @@ _Last updated: 2026-12-24 (Part 1 complete)_
 - **Domain:** none purchased, per policy.
 
 ## Not production-ready yet
-Payments/dispute handling, Android release build/signing, email deliverability tuning, and the Part 2/3 features listed above.
+Payments/dispute handling, Android release build/signing, email deliverability tuning.

@@ -1,31 +1,73 @@
+"use client";
+
 /**
- * Reserved advertising placements (future revenue system).
- * No real ads are served — these are inert, clearly-labelled placeholders so
- * organic content can never be confused with sponsored content later.
- * "স্পন্সরড" label styles are ready for when admins enable campaigns.
+ * Data-driven sponsored ad slot — renders only active ads whose schedule
+ * covers now() (enforced again by RLS). Tracks impressions/clicks via the
+ * restricted RPCs (no billing, no invented stats). Keeps the "স্পন্সরড"
+ * label. Renders nothing when no live ad exists (honest empty, no fake ad).
  */
-
-export type AdVariant = "right_sidebar" | "feed" | "sidebar_banner" | "mobile_feed";
-
-const LABEL: Record<AdVariant, string> = {
-  right_sidebar: "স্পন্সরড কার্ড",
-  feed: "স্পন্সরড পোস্ট",
-  sidebar_banner: "ব্যানার স্পেস",
-  mobile_feed: "মোবাইল স্পন্সরড",
-};
+import { useEffect, useRef, useState } from "react";
+import { AD_PLACEMENT_LABELS, relativeTimeBn, type AdPlacement, type SponsoredAd } from "@kajkori/shared";
+import { fetchLiveAds, trackAdClick, trackAdImpression } from "../lib/api";
 
 export function SponsoredLabel({ compact = false }: { compact?: boolean }) {
   return <span className={`sponsoredLabel ${compact ? "compact" : ""}`}>স্পন্সরড</span>;
 }
 
-export default function AdSlot({ variant, className = "" }: { variant: AdVariant; className?: string }) {
+export default function AdSlot({
+  variant,
+  className = "",
+  max = 2,
+}: {
+  variant: AdPlacement;
+  className?: string;
+  max?: number;
+}) {
+  const [ads, setAds] = useState<SponsoredAd[] | null>(null);
+  const seenRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let alive = true;
+    fetchLiveAds(variant).then(({ rows }) => {
+      if (alive) setAds(rows.slice(0, max));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [variant, max]);
+
+  useEffect(() => {
+    if (!ads) return;
+    for (const ad of ads) {
+      if (!seenRef.current.has(ad.id)) {
+        seenRef.current.add(ad.id);
+        void trackAdImpression(ad.id);
+      }
+    }
+  }, [ads]);
+
+  if (!ads || ads.length === 0) return null;
+
+  async function open(ad: SponsoredAd) {
+    await trackAdClick(ad.id);
+    window.open(ad.target_url, "_blank", "noopener,noreferrer");
+  }
+
   return (
-    <aside
-      className={`adSlot ad-${variant} ${className}`}
-      aria-label={`বিজ্ঞাপনের সংরক্ষিত স্থান (${LABEL[variant]})`}
-    >
-      <span className="adSlotTag">{LABEL[variant]}</span>
-      <span className="adSlotHint">বিজ্ঞাপনের জায়গা সংরক্ষিত</span>
+    <aside className={`adSlot ad-${variant} ${className}`} aria-label={`স্পন্সরড বিজ্ঞাপন (${AD_PLACEMENT_LABELS[variant]})`}>
+      <div className="adSlotHead">
+        <SponsoredLabel compact />
+        <span className="adSlotHint">{AD_PLACEMENT_LABELS[variant]}</span>
+      </div>
+      {ads.map((ad) => (
+        <article key={ad.id} className="adCard">
+          <button className="adCardBody" onClick={() => open(ad)}>
+            <b>{ad.title}</b>
+            {ad.body && <p>{ad.body}</p>}
+            <small>{relativeTimeBn(ad.created_at)} · ক্লিক করে দেখুন →</small>
+          </button>
+        </article>
+      ))}
     </aside>
   );
 }

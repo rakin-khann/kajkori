@@ -1,43 +1,105 @@
-import React from "react";
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, StyleSheet, Pressable, ScrollView, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
+import { relativeTimeBn, toBnDigits, type ConversationSummary } from "@kajkori/shared";
 import Avatar from "../../components/Avatar";
-import { DEMO_PEOPLE } from "@kajkori/shared";
 import { colors, radius } from "../../constants/theme";
+import { useAuth } from "../../lib/auth";
+import { fetchConversations } from "../../lib/api";
 import { IcChat } from "../../components/icons";
 
+/** Conversations list — real threads with unread dots. */
 export default function MessagesScreen() {
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
+  const [rows, setRows] = useState<ConversationSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!user) {
+      setRows([]);
+      setError(null);
+      return;
+    }
+    setRefreshing(true);
+    const { rows: data, error: err } = await fetchConversations(user.id);
+    setError(err);
+    setRows(data);
+    setRefreshing(false);
+  }, [user]);
+
+  useEffect(() => {
+    if (!authLoading) void load();
+  }, [authLoading, load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!authLoading && user) void load();
+    }, [authLoading, user, load]),
+  );
+
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
       <View style={s.header}>
         <Text style={s.h1}>মেসেজ</Text>
       </View>
-      <View style={s.content}>
-        {DEMO_PEOPLE.slice(0, 4).map((p, i) => (
-          <Pressable key={p.id} style={[s.item, i === 0 && s.itemActive]}>
-            <Avatar name={p.name} size={46} online={p.online} />
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
+      >
+        {error && (
+          <View style={s.errorBox}>
+            <Text style={s.errorTxt}>{error}</Text>
+          </View>
+        )}
+
+        {!authLoading && !user && (
+          <View style={s.note}>
+            <IcChat size={22} color={colors.primary} />
+            <Text style={s.noteTitle}>লগ ইন প্রয়োজন</Text>
+            <Text style={s.noteTxt}>কথোপকথন দেখতে আপনার অ্যাকাউন্টে লগ ইন করুন।</Text>
+            <Link href="/login">
+              <Text style={s.noteLink}>লগ ইন →</Text>
+            </Link>
+          </View>
+        )}
+
+        {user && !error && rows.length === 0 && (
+          <View style={s.note}>
+            <IcChat size={22} color={colors.primary} />
+            <Text style={s.noteTitle}>এখনো কোনো কথোপকথন নেই</Text>
+            <Text style={s.noteTxt}>
+              কোনো কাজে “কাজটি করতে চাই” চাপলে বা অনুরোধ গ্রহণ করলে এখানে কথোপকথন খুলবে।
+            </Text>
+            <Link href="/(tabs)/discover">
+              <Text style={s.noteLink}>কাজ খুঁজুন →</Text>
+            </Link>
+          </View>
+        )}
+
+        {rows.map((c) => (
+          <Pressable key={c.id} style={s.item} onPress={() => router.push(`/thread/${c.id}`)}>
+            <Avatar name={c.other_name || "ব্যবহারকারী"} size={46} />
             <View style={{ flex: 1 }}>
-              <Text style={s.name}>{p.name}</Text>
+              <Text style={s.name}>{c.other_name || "ব্যবহারকারী"}</Text>
               <Text style={s.preview} numberOfLines={1}>
-                {i === 0 ? "আসসালামু আলাইকুম, কাজটি কি হয়েছে?" : p.headline}
+                {c.last_message_body || "নতুন কথোপকথন — শুরু করুন"}
               </Text>
             </View>
-            {i === 0 && <View style={s.unread} />}
+            <View style={{ alignItems: "flex-end", gap: 6 }}>
+              {c.last_message_at && <Text style={s.time}>{relativeTimeBn(c.last_message_at)}</Text>}
+              {c.unread_count > 0 && (
+                <View style={s.unread}>
+                  <Text style={s.unreadTxt}>{toBnDigits(c.unread_count)}</Text>
+                </View>
+              )}
+            </View>
           </Pressable>
         ))}
-
-        <View style={s.note}>
-          <IcChat size={22} color={colors.primary} />
-          <Text style={s.noteTitle}>রিয়েলটাইম চ্যাট আসছে</Text>
-          <Text style={s.noteTxt}>
-            কন্টাক্ট রিকোয়েস্ট গ্রহণের পর কথোপকথন এখানে চালু হবে। Supabase Realtime দিয়ে Part 2-তে যুক্ত হবে।
-          </Text>
-          <Link href="/(tabs)/discover">
-            <Text style={s.noteLink}>মানুষ খুঁজুন →</Text>
-          </Link>
-        </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -52,7 +114,7 @@ const s = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   h1: { fontSize: 21, fontWeight: "800", color: colors.ink },
-  content: { padding: 14 },
+  content: { padding: 14, paddingBottom: 40 },
   item: {
     flexDirection: "row",
     alignItems: "center",
@@ -64,10 +126,19 @@ const s = StyleSheet.create({
     padding: 14,
     marginBottom: 10,
   },
-  itemActive: { borderColor: "#C9D4FF", backgroundColor: colors.primarySoft },
   name: { fontSize: 14.5, fontWeight: "700", color: colors.ink },
   preview: { fontSize: 12.5, color: colors.muted, marginTop: 2 },
-  unread: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  time: { fontSize: 11, color: colors.muted },
+  unread: {
+    backgroundColor: colors.primary,
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  unreadTxt: { color: "#fff", fontSize: 10, fontWeight: "700" },
   note: {
     alignItems: "center",
     backgroundColor: "#fff",
@@ -80,4 +151,13 @@ const s = StyleSheet.create({
   noteTitle: { fontSize: 15.5, fontWeight: "700", color: colors.ink, marginTop: 10 },
   noteTxt: { fontSize: 13, color: colors.muted, textAlign: "center", marginTop: 6, lineHeight: 20 },
   noteLink: { color: colors.primary, fontWeight: "700", fontSize: 13.5, marginTop: 12 },
+  errorBox: {
+    backgroundColor: "#FDECEC",
+    borderWidth: 1,
+    borderColor: "#F5C2C0",
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorTxt: { color: colors.danger, fontSize: 13 },
 });

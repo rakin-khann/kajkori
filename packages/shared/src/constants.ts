@@ -1,3 +1,5 @@
+import type { AdStatus, DocType, ReportStatus, ReportTarget, VerificationStatus } from "./types";
+
 /** KajKori shared constants: categories, enums, design tokens, nav labels. */
 
 export const BRAND = {
@@ -103,3 +105,105 @@ export const FEED_TABS = [
 ] as const;
 
 export type FeedTabId = (typeof FEED_TABS)[number]["id"];
+
+/* ------------------------- Part 2: live backend constants ------------------------- */
+
+/** Bengali labels for ad placements (4 reserved slots, data-driven from sponsored_ads). */
+export const AD_PLACEMENT_LABELS: Record<(typeof AD_PLACEMENTS)[number], string> = {
+  right_sidebar: "ডান সাইডবার",
+  feed: "ফিড পোস্ট",
+  sidebar_banner: "সাইডবার ব্যানার",
+  mobile_feed: "মোবাইল ফিড",
+};
+
+export const VERIFICATION_STATUS_LABELS: Record<VerificationStatus, string> = {
+  unsubmitted: "জমা দেওয়া হয়নি",
+  pending: "যাচাইয়ের অপেক্ষায়",
+  approved: "যাচাইকৃত",
+  rejected: "প্রত্যাখ্যাত",
+};
+
+export const DOC_TYPE_LABELS: Record<DocType, string> = {
+  nid: "জাতীয় পরিচয়পত্র",
+  passport: "পাসপোর্ট",
+  driving_license: "ড্রাইভিং লাইসেন্স",
+};
+
+export const REPORT_TARGET_LABELS: Record<ReportTarget, string> = {
+  user: "ব্যবহারকারী",
+  job: "কাজের পোস্ট",
+  message: "বার্তা",
+  review: "রিভিউ",
+};
+
+/** Suggested report reasons (free text is also allowed, min length enforced). */
+export const REPORT_REASON_OPTIONS: string[] = [
+  "স্প্যাম বা প্রতারণা",
+  "অনুচিত বা আপত্তিকর বিষয়বস্তু",
+  "ভুয়া কাজ বা ভুয়া প্রোফাইল",
+  "হয়রানি বা হুমকি",
+  "অন্যান্য",
+];
+
+export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
+  open: "খোলা",
+  reviewing: "পর্যালোচনায়",
+  resolved: "সমাধান হয়েছে",
+  dismissed: "খারিজ করা হয়েছে",
+};
+
+export const AD_STATUS_LABELS: Record<AdStatus, string> = {
+  draft: "খসড়া",
+  scheduled: "নির্ধারিত",
+  active: "সক্রিয়",
+  paused: "বিরতিত",
+  ended: "শেষ",
+};
+
+/** Hard limits mirrored by DB checks/policies — validated client-side too. */
+export const LIMITS = {
+  jobTitleMin: 5,
+  jobTitleMax: 160,
+  jobDescMin: 10,
+  jobDescMax: 5000,
+  contactMsgMin: 10,
+  contactMsgMax: 1000,
+  messageMax: 4000,
+  reportReasonMin: 3,
+  reportReasonMax: 300,
+  reportDetailsMax: 2000,
+  passwordMin: 6,
+  bioMax: 500,
+  fullNameMax: 80,
+  skillMax: 60,
+  adTitleMax: 160,
+  adBodyMax: 500,
+  rejectionReasonMax: 500,
+  docMaxBytes: 5 * 1024 * 1024,
+  avatarMaxBytes: 2 * 1024 * 1024,
+} as const;
+
+export const ALLOWED_DOC_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+] as const;
+
+export const ALLOWED_IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+
+/** Feed page size for pagination / infinite scroll. */
+export const FEED_PAGE_SIZE = 10;
+
+/** Supabase Auth error messages mapped to Bengali (only known codes translated). */
+export function authErrorBn(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes("invalid login credentials")) return "ইমেইল বা পাসওয়ার্ড মিলছে না।";
+  if (m.includes("email not confirmed")) return "ইমেইল এখনো যাচাই হয়নি। ইনবক্স থেকে লিংকটি যাচাই করুন।";
+  if (m.includes("already registered")) return "এই ইমেইল দিয়ে ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে।";
+  if (m.includes("password should be")) return `পাসওয়ার্ড কমপক্ষে ${LIMITS.passwordMin} অক্ষরের হতে হবে।`;
+  if (m.includes("rate limit")) return "অল্প সময়ে অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।";
+  if (m.includes("signup")) return "নতুন অ্যাকাউন্ট খোলা যায়নি — পরে আবার চেষ্টা করুন।";
+  if (m.includes("network")) return "নেটওয়ার্ক সমস্যা হচ্ছে — সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।";
+  return message;
+}

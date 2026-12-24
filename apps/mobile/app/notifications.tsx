@@ -1,22 +1,58 @@
-import React from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
-import Avatar from "../components/Avatar";
-import { DEMO_PEOPLE, relativeTimeBn } from "@kajkori/shared";
+import { useFocusEffect, useRouter } from "expo-router";
+import { NOTIFICATION_TYPE_LABELS, relativeTimeBn, toBnDigits, type AppNotification } from "@kajkori/shared";
 import { colors, radius } from "../constants/theme";
-import { IcBell, IcChevron, IcSend, IcVerified } from "../components/icons";
+import { useAuth } from "../lib/auth";
+import { fetchNotifications, markAllNotificationsRead } from "../lib/api";
+import { IcBell, IcChevron } from "../components/icons";
 
-const NOTIFS = [
-  { id: 1, who: 0, text: "“ওয়েবসাইট ডিজাইন করতে হবে” পোস্টে একজন আগ্রহ দেখিয়েছেন।", time: "2026-12-24T06:45:00Z", unread: true, kind: "contact" as const },
-  { id: 2, who: 1, text: "নুসরাত জাহান আপনার প্রোফাইল ফলো করেছেন।", time: "2026-12-24T05:20:00Z", unread: true, kind: "follow" as const },
-  { id: 3, who: 2, text: "ভিডিও এডিট কাজটি নিয়ে নতুন একটি মন্তব্য এসেছে।", time: "2026-12-23T18:10:00Z", unread: true, kind: "comment" as const },
-  { id: 4, who: 3, text: "আপনার সেভ করা কাজের সময়সীমা আজ শেষ হচ্ছে।", time: "2026-12-23T09:00:00Z", unread: false, kind: "system" as const },
-  { id: 5, who: 4, text: "মাহিন রহমান আপনার কন্টাক্ট রিকোয়েস্ট গ্রহণ করেছেন।", time: "2026-12-22T15:30:00Z", unread: false, kind: "contact" as const },
-];
-
+/** Real notifications for the signed-in user; mark-all-read is a real update. */
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
+  const [rows, setRows] = useState<AppNotification[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!user) {
+      setRows([]);
+      return;
+    }
+    setRefreshing(true);
+    const { rows: data, error: err } = await fetchNotifications(user.id);
+    setError(err);
+    setRows(data);
+    setRefreshing(false);
+  }, [user]);
+
+  useEffect(() => {
+    if (!authLoading) void load();
+  }, [authLoading, load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!authLoading && user) void load();
+    }, [authLoading, user, load]),
+  );
+
+  async function markAll() {
+    if (!user) return;
+    setBusy(true);
+    const err = await markAllNotificationsRead(user.id);
+    setBusy(false);
+    if (err) {
+      setError(err);
+      return;
+    }
+    await load();
+  }
+
+  const unread = rows.filter((r) => !r.read_at).length;
+
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
       <View style={s.header}>
@@ -24,28 +60,58 @@ export default function NotificationsScreen() {
           <IcChevron size={22} color={colors.ink} style={{ transform: [{ rotate: "180deg" }] }} />
         </Pressable>
         <Text style={s.h1}>নোটিফিকেশন</Text>
-        <Pressable hitSlop={12}>
-          <Text style={s.markAll}>সব পড়া</Text>
-        </Pressable>
+        {unread > 0 && (
+          <Pressable hitSlop={12} onPress={() => void markAll()} disabled={busy}>
+            <Text style={s.markAll}>{busy ? "…" : "সব পড়া"}</Text>
+          </Pressable>
+        )}
       </View>
-      <ScrollView contentContainerStyle={s.content}>
-        <Text style={s.note}>নমুনা নোটিফিকেশন — প্রকৃত নোটিফিকেশন Supabase সংযোগের পর আসবে।</Text>
-        {NOTIFS.map((n) => {
-          const p = DEMO_PEOPLE[n.who];
-          return (
-            <View key={n.id} style={[s.item, n.unread && s.unread]}>
-              <View style={s.icon}>
-                {n.kind === "contact" ? <IcSend size={17} color={colors.primary} /> : n.kind === "follow" ? <IcVerified size={17} /> : <IcBell size={17} color={colors.primary} />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.who}>{p.name}</Text>
-                <Text style={s.txt}>{n.text}</Text>
-                <Text style={s.time}>{relativeTimeBn(n.time)}</Text>
-              </View>
-              <Avatar name={p.name} size={36} />
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
+      >
+        {error && (
+          <View style={s.errorBox}>
+            <Text style={s.errorTxt}>{error}</Text>
+          </View>
+        )}
+
+        {!authLoading && !user && (
+          <View style={s.note}>
+            <Text style={s.noteTitle}>লগ ইন প্রয়োজন</Text>
+            <Text style={s.noteTxt}>নোটিফিকেশন দেখতে লগ ইন করুন।</Text>
+            <Pressable onPress={() => router.push("/login")}>
+              <Text style={s.noteLink}>লগ ইন →</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {user && !error && rows.length === 0 && (
+          <View style={s.note}>
+            <IcBell size={22} color={colors.primary} />
+            <Text style={s.noteTitle}>কোনো নোটিফিকেশন নেই</Text>
+            <Text style={s.noteTxt}>কাজের আপডেট, যাচাই ফলাফল ও মেসেজ এখানে জানানো হবে।</Text>
+          </View>
+        )}
+
+        {rows.map((n) => (
+          <View key={n.id} style={[s.item, !n.read_at && s.unread]}>
+            <View style={s.icon}>
+              <IcBell size={17} color={colors.primary} />
             </View>
-          );
-        })}
+            <View style={{ flex: 1 }}>
+              <Text style={s.who}>{n.title}</Text>
+              <Text style={s.txt}>
+                {n.body ?? ""}
+                {n.body ? " · " : ""}
+                {NOTIFICATION_TYPE_LABELS[n.type] ?? n.type}
+              </Text>
+              <Text style={s.time}>{relativeTimeBn(n.created_at)}</Text>
+            </View>
+            {!n.read_at && <View style={s.dot} />}
+          </View>
+        ))}
+        {rows.length > 0 && <Text style={s.count}>মোট {toBnDigits(rows.length)}টি আপডেট</Text>}
       </ScrollView>
     </SafeAreaView>
   );
@@ -67,13 +133,16 @@ const s = StyleSheet.create({
   markAll: { color: colors.primary, fontWeight: "700", fontSize: 13.5 },
   content: { padding: 14, paddingBottom: 40 },
   note: {
-    fontSize: 12.5,
-    color: "#8A5A12",
-    backgroundColor: colors.warningSoft,
-    borderRadius: radius.md,
-    padding: 10,
-    marginBottom: 12,
+    alignItems: "center",
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: 24,
   },
+  noteTitle: { fontSize: 15.5, fontWeight: "700", color: colors.ink, marginTop: 10 },
+  noteTxt: { fontSize: 13, color: colors.muted, textAlign: "center", marginTop: 6, lineHeight: 20 },
+  noteLink: { color: colors.primary, fontWeight: "700", fontSize: 13.5, marginTop: 12 },
   item: {
     flexDirection: "row",
     gap: 12,
@@ -97,4 +166,15 @@ const s = StyleSheet.create({
   who: { fontSize: 14, fontWeight: "700", color: colors.ink },
   txt: { fontSize: 13.5, color: colors.inkSoft, marginTop: 2, lineHeight: 20 },
   time: { fontSize: 11.5, color: colors.muted, marginTop: 4 },
+  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.primary, marginTop: 6 },
+  count: { textAlign: "center", color: colors.muted, fontSize: 12, marginTop: 8 },
+  errorBox: {
+    backgroundColor: "#FDECEC",
+    borderWidth: 1,
+    borderColor: "#F5C2C0",
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorTxt: { color: colors.danger, fontSize: 13 },
 });

@@ -1,39 +1,69 @@
-import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, StyleSheet, Pressable, Linking } from "react-native";
 import { colors, radius } from "../constants/theme";
+import { fetchLiveAds, trackAdClick, trackAdImpression } from "../lib/api";
 
 /**
- * Reserved mobile ad placement (Placement D). Inert placeholder — no ads are
- * served; organic posts must never be confused with sponsored content.
+ * Reserved mobile ad placement (Placement D) — renders a real active
+ * sponsored_ad when one exists; otherwise renders nothing (honest empty,
+ * organic posts are never confused with sponsored content).
  */
-export default function AdSlot({
-  variant = "mobile_feed",
-  label = "স্পন্সরড",
-}: {
-  variant?: "mobile_feed" | "feed" | "right_sidebar" | "sidebar_banner";
-  label?: string;
-}) {
+export default function AdSlot({ variant = "mobile_feed" }: { variant?: "mobile_feed" | "feed" | "right_sidebar" | "sidebar_banner" }) {
+  const [ads, setAds] = useState<{ id: string; title: string; body: string | null; target_url: string }[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLiveAds(variant).then(({ rows }) => {
+      if (alive) setAds(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [variant]);
+
+  useEffect(() => {
+    for (const ad of ads) void trackAdImpression(ad.id);
+  }, [ads]);
+
+  if (ads.length === 0) return null;
+
   return (
-    <View style={s.wrap} accessibilityLabel="বিজ্ঞাপনের সংরক্ষিত স্থান">
-      <Text style={s.tag}>{label}</Text>
-      <Text style={s.hint}>বিজ্ঞাপনের জায়গা সংরক্ষিত</Text>
+    <View accessibilityLabel="স্পন্সরড বিজ্ঞাপন">
+      {ads.map((ad) => (
+        <Pressable
+          key={ad.id}
+          style={s.wrap}
+          onPress={() => {
+            void trackAdClick(ad.id);
+            void Linking.openURL(ad.target_url).catch(() => undefined);
+          }}
+        >
+          <Text style={s.tag}>স্পন্সরড</Text>
+          <Text style={s.title}>{ad.title}</Text>
+          {ad.body ? (
+            <Text style={s.hint} numberOfLines={2}>
+              {ad.body}
+            </Text>
+          ) : null}
+          <Text style={s.cta}>খুলুন →</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
 
 const s = StyleSheet.create({
   wrap: {
-    minHeight: 92,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#F4DFBC",
     borderStyle: "dashed",
     borderRadius: radius.md,
-    backgroundColor: "#FAFBFE",
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: colors.warningSoft,
     padding: 14,
     marginBottom: 12,
   },
-  tag: { fontSize: 11.5, fontWeight: "600", color: colors.inkSoft },
-  hint: { fontSize: 11.5, color: colors.muted, marginTop: 3 },
+  tag: { fontSize: 11, fontWeight: "700", color: "#8A5A12" },
+  title: { fontSize: 14.5, fontWeight: "700", color: colors.ink, marginTop: 4 },
+  hint: { fontSize: 12.5, color: colors.inkSoft, marginTop: 3, lineHeight: 18 },
+  cta: { fontSize: 12, fontWeight: "700", color: colors.primary, marginTop: 6 },
 });

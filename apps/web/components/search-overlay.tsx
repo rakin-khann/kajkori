@@ -1,21 +1,27 @@
 "use client";
 
 /**
- * Full-screen search experience (Ctrl/Cmd+K) with Jobs / People / Skills tabs.
- * Searches the local demo dataset for now; the same UI is wired to Supabase
- * full-text search once Part 2 connects live data.
+ * Full-screen search (Ctrl/Cmd+K) — real Supabase queries against job_feed
+ * and profiles with a short debounce; honest empty state.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { DEMO_JOBS, DEMO_PEOPLE, JOB_CATEGORIES, toBnDigits } from "@kajkori/shared";
+import { formatBudgetRange, type JobFeedRow, type PersonCard } from "@kajkori/shared";
+import { fetchFeedPage, fetchPeople } from "../lib/api";
 import Avatar from "./avatar";
+import VerifyBadge from "./verify-badge";
 import { IconClose, IconSearch } from "./icons";
 
-type Tab = "jobs" | "people" | "skills";
+type Tab = "jobs" | "people";
 
 export default function SearchOverlay({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("jobs");
   const [q, setQ] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [jobs, setJobs] = useState<JobFeedRow[]>([]);
+  const [people, setPeople] = useState<PersonCard[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -29,52 +35,42 @@ export default function SearchOverlay({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
 
-  const query = q.trim().toLowerCase();
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
 
-  const jobResults = useMemo(
-    () =>
-      query.length === 0
-        ? DEMO_JOBS.slice(0, 4)
-        : DEMO_JOBS.filter(
-            (j) =>
-              j.title.toLowerCase().includes(query) ||
-              j.description.toLowerCase().includes(query) ||
-              j.categoryName.includes(query) ||
-              j.location.toLowerCase().includes(query),
-          ),
-    [query],
-  );
-
-  const peopleResults = useMemo(
-    () =>
-      query.length === 0
-        ? DEMO_PEOPLE.slice(0, 4)
-        : DEMO_PEOPLE.filter(
-            (p) =>
-              p.name.toLowerCase().includes(query) ||
-              p.username.toLowerCase().includes(query) ||
-              p.headline.toLowerCase().includes(query) ||
-              p.skills.some((s) => s.toLowerCase().includes(query)),
-          ),
-    [query],
-  );
-
-  const skillResults = useMemo(() => {
-    const all = new Map<string, string>();
-    JOB_CATEGORIES.forEach((c) => all.set(c.slug, `${c.nameBn} · ক্যাটাগরি`));
-    DEMO_PEOPLE.forEach((p) => p.skills.forEach((s) => all.set(s, `${s} · স্কিল`)));
-    const entries = [...all.entries()];
-    return query.length === 0
-      ? entries.slice(0, 6)
-      : entries.filter(([k, v]) => k.toLowerCase().includes(query) || v.toLowerCase().includes(query)).slice(0, 8);
-  }, [query]);
+  useEffect(() => {
+    if (!debounced) {
+      setJobs([]);
+      setPeople([]);
+      setError(null);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    Promise.all([fetchFeedPage({ q: debounced }, 0), fetchPeople({ q: debounced })])
+      .then(([j, p]) => {
+        if (!alive) return;
+        setJobs(j.rows.slice(0, 6));
+        setPeople(p.rows.slice(0, 6));
+        setError(j.error ?? p.error);
+        setLoading(false);
+      })
+      .catch(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [debounced]);
 
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="অনুসন্ধান">
-      <button className="overlayBack" onClick={onClose} aria-label="বন্ধ করুন" tabIndex={-1} />
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="খুঁজুন">
+      <div className="overlayBack" onClick={onClose} />
       <div className="searchPanel">
         <div className="searchInputRow">
-          <IconSearch className="searchInputIcon" />
+          <span className="searchInputIcon">
+            <IconSearch />
+          </span>
           <input
             ref={inputRef}
             value={q}
@@ -82,93 +78,68 @@ export default function SearchOverlay({ onClose }: { onClose: () => void }) {
             placeholder="কাজ, মানুষ বা স্কিল খুঁজুন…"
             aria-label="অনুসন্ধান"
           />
-          <button className="iconBtn" onClick={onClose} aria-label="বন্ধ করুন">
+          <button className="iconBtn" onClick={onClose} aria-label="বন্ধ">
             <IconClose />
           </button>
         </div>
 
         <div className="searchTabs" role="tablist">
-          {(
-            [
-              ["jobs", "কাজ"],
-              ["people", "মানুষ"],
-              ["skills", "স্কিল"],
-            ] as [Tab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? "active" : ""}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
+          <button role="tab" aria-selected={tab === "jobs"} className={tab === "jobs" ? "active" : ""} onClick={() => setTab("jobs")}>
+            কাজ
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === "people"}
+            className={tab === "people" ? "active" : ""}
+            onClick={() => setTab("people")}
+          >
+            মানুষ
+          </button>
         </div>
 
         <div className="searchResults">
-          {tab === "jobs" && (
-            <ul>
-              {jobResults.length === 0 && <li className="searchEmpty">কোনো কাজ পাওয়া যায়নি।</li>}
-              {jobResults.map((j) => (
-                <li key={j.id}>
-                  <Link href="/find-work" onClick={onClose}>
-                    <span className="searchThumb" aria-hidden>
-                      {j.categoryName.slice(0, 1)}
-                    </span>
-                    <span>
-                      <b>{j.title}</b>
-                      <small>
-                        {j.budgetLabel} · {j.location}
-                      </small>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          {!debounced && <p className="searchFoot">কী খুঁজছেন? যেমন: ডেলিভারি, ঢাকা, ডিজাইন…</p>}
+          {loading && <p className="searchFoot">খোঁজা হচ্ছে…</p>}
+          {error && <p className="fieldErr">{error}</p>}
+          {debounced && !loading && tab === "jobs" && jobs.length === 0 && (
+            <p className="searchFoot">কোনো কাজ পাওয়া যায়নি।</p>
           )}
-          {tab === "people" && (
-            <ul>
-              {peopleResults.length === 0 && <li className="searchEmpty">কোনো মানুষ পাওয়া যায়নি।</li>}
-              {peopleResults.map((p) => (
-                <li key={p.id}>
-                  <Link href="/find-people" onClick={onClose}>
-                    <Avatar name={p.name} size={38} />
-                    <span>
-                      <b>{p.name}</b>
-                      <small>
-                        {p.headline} · {p.location}
-                      </small>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          {debounced && !loading && tab === "people" && people.length === 0 && (
+            <p className="searchFoot">কোনো মানুষ পাওয়া যায়নি।</p>
           )}
-          {tab === "skills" && (
-            <ul>
-              {skillResults.length === 0 && <li className="searchEmpty">কোনো স্কিল পাওয়া যায়নি।</li>}
-              {skillResults.map(([k, v]) => (
-                <li key={k}>
-                  <Link href="/find-work" onClick={onClose}>
-                    <span className="searchThumb" aria-hidden>
-                      #
-                    </span>
-                    <span>
-                      <b>{k}</b>
-                      <small>{v}</small>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+
+          {tab === "jobs" &&
+            jobs.map((j) => (
+              <Link key={j.id} href={`/find-work/${j.id}`} className="searchThumb" onClick={onClose}>
+                <span className="trendThumb" aria-hidden>
+                  {(j.category_name || j.title).slice(0, 1)}
+                </span>
+                <span className="trendText">
+                  <b>{j.title}</b>
+                  <small>
+                    {formatBudgetRange(j.budget_min, j.budget_max, j.budget_note)} · {j.location ?? "যেকোনো স্থান"}
+                  </small>
+                </span>
+              </Link>
+            ))}
+
+          {tab === "people" &&
+            people.map((p) => (
+              <Link key={p.id} href={`/profile/${p.id}`} className="searchThumb" onClick={onClose}>
+                <Avatar name={p.full_name || "ব্যবহারকারী"} src={p.avatar_url} size={40} />
+                <span className="trendText">
+                  <b>
+                    {p.full_name || "নাম নেই"} {p.is_verified && <VerifyBadge size={13} />}
+                  </b>
+                  <small>{p.location || p.bio?.slice(0, 50) || "প্রোফাইল"}</small>
+                </span>
+              </Link>
+            ))}
         </div>
 
-        <p className="searchFoot">
-          {toBnDigits(jobResults.length)}টি কাজ · {toBnDigits(peopleResults.length)}টি প্রোফাইল দেখানো হয়েছে — ডেমো ডেটা
-        </p>
+        <div className="searchFoot">
+          <kbd>Esc</kbd> দিয়ে বন্ধ করুন · ফলাফল সরাসরি ডেটাবেস থেকে
+        </div>
       </div>
     </div>
   );
