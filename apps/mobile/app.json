@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "KajKori",
+    "slug": "kajkori",
+    "scheme": "kajkori",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "com.kajkori.app", "adaptiveIcon": { "backgroundColor": "#315CFF" } },
+    "plugins": ["expo-router"]
+  }
+}
