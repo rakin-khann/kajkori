@@ -1,18 +1,15 @@
-const categories = ["ডেলিভারি", "বাসা ও মেরামত", "শিক্ষা", "ডিজাইন", "প্রযুক্তি", "পরিবহন", "ব্যক্তিগত কাজ", "ব্যবসা"];
-const jobs = [
-  { title: "ধানমন্ডিতে বাসার জন্য ইলেকট্রিশিয়ান প্রয়োজন", category: "বাসা ও মেরামত", location: "ধানমন্ডি, ঢাকা", budget: "৳ ১,০০০–১,৫০০", time: "আজ", initials: "RA", color: "blue" },
-  { title: "ছোট ব্যবসার জন্য একটি লোগো ডিজাইন", category: "ডিজাইন", location: "অনলাইন", budget: "৳ ২,০০০", time: "২ ঘণ্টা আগে", initials: "SN", color: "green" },
-  { title: "ক্লাস ৮-এর গণিত পড়ানোর শিক্ষক চাই", category: "শিক্ষা", location: "মিরপুর, ঢাকা", budget: "আলোচনা সাপেক্ষে", time: "৪ ঘণ্টা আগে", initials: "FK", color: "orange" },
-];
+import AppShell from "../components/app-shell";
+import HeroBanner from "../components/hero-banner";
+import PostComposer from "../components/post-composer";
+import Feed from "../components/feed";
+import RightRail from "../components/right-rail";
 
-export default function Home() {
-  return <main className="shell">
-    <header className="topbar"><a className="brand" href="#"><span className="brandMark">ক</span><span>Kaj<span>Kori</span><small>কাজ হোক সহজে</small></span></a><nav><a className="active" href="#">হোম</a><a href="#jobs">কাজ খুঁজুন</a><a href="#categories">ক্যাটাগরি</a></nav><div className="actions"><button className="login">লগ ইন</button><button className="primary small">শুরু করুন</button></div></header>
-    <section className="hero"><div className="heroCopy"><span className="eyebrow"><i/> বাংলাদেশের কাজের নতুন ঠিকানা</span><h1>কাজ খুঁজুন। কাজ দিন।<br/><em>এগিয়ে যান একসাথে।</em></h1><p>আপনার এলাকার ছোট-বড় কাজের জন্য সঠিক মানুষ খুঁজে নিন। আবার নিজের দক্ষতা দিয়েও খুঁজে নিন নতুন কাজের সুযোগ।</p><div className="heroButtons"><a className="primary" href="#jobs">কাজ খুঁজুন <b>↗</b></a><a className="secondary" href="#post">কাজ পোস্ট করুন <b>＋</b></a></div><div className="trust"><span className="avatars"><i>র</i><i>স</i><i>ম</i></span><span><b>একসাথে কাজের সুযোগ</b><small>বিশ্বাস, দক্ষতা ও সংযোগের প্ল্যাটফর্ম</small></span></div></div><div className="heroArt"><div className="orb orbOne"/><div className="orb orbTwo"/><div className="heroCard"><div className="cardTop"><span className="liveDot"/> নতুন কাজের সুযোগ <span className="dots">•••</span></div><div className="miniAvatar">UI</div><h3>আপনার দক্ষতার মূল্য আছে</h3><p>দক্ষতা শেয়ার করুন, নতুন কাজের সঙ্গে যুক্ত হোন।</p><div className="skillTags"><span>ডিজাইন</span><span>ডেভেলপমেন্ট</span><span>সার্ভিস</span></div><div className="cardBottom"><span>আজই শুরু করুন</span><b>→</b></div></div><div className="floatNote"><b>✓</b><span>এক অ্যাকাউন্টেই<br/>কাজ দিন ও নিন</span></div></div></section>
-    <section className="searchBar"><div className="searchIcon">⌕</div><input aria-label="কাজ খুঁজুন" placeholder="কী ধরনের কাজ খুঁজছেন? যেমন: ডেলিভারি, ডিজাইন, টিউটর..." /><button className="primary">খুঁজুন</button><span className="searchHint">⌖ ঢাকা, বাংলাদেশ</span></section>
-    <section id="categories" className="section"><div className="sectionHead"><div><span className="eyebrow">আপনার প্রয়োজন অনুযায়ী</span><h2>জনপ্রিয় ক্যাটাগরি</h2></div><a href="#jobs">সব ক্যাটাগরি →</a></div><div className="categoryGrid">{categories.map((c,i)=><a className="category" href="#jobs" key={c}><span className={"catIcon c"+i}>{["↗","⌂","✎","✳","⌘","➜","♡","▦"][i]}</span><b>{c}</b><small>কাজ দেখুন →</small></a>)}</div></section>
-    <section id="jobs" className="section jobsSection"><div className="sectionHead"><div><span className="eyebrow">নতুন সুযোগ</span><h2>সাম্প্রতিক কাজ</h2></div><a href="#jobs">সব কাজ দেখুন →</a></div><div className="jobGrid">{jobs.map((j)=><article className="jobCard" key={j.title}><div className="jobMeta"><span>{j.category}</span><small>{j.time}</small></div><h3>{j.title}</h3><p className="location">⌖ {j.location}</p><div className="jobFooter"><div className="poster"><span className={"posterAvatar "+j.color}>{j.initials}</span><span><b>যাচাইকৃত ব্যবহারকারী</b><small>কাজদাতা</small></span></div><strong>{j.budget}</strong></div><button className="outline">বিস্তারিত দেখুন <span>→</span></button></article>)}</div></section>
-    <section id="post" className="cta"><div><span className="eyebrow">আপনার পরবর্তী পদক্ষেপ</span><h2>আপনার কাজের যাত্রা<br/>শুরু হোক আজই।</h2><p>কাজ খুঁজছেন কিংবা কাউকে দিয়ে কাজ করাতে চান—KajKori-তে দুটোই সহজ।</p></div><a className="primary" href="#">ফ্রি অ্যাকাউন্ট তৈরি করুন <b>↗</b></a></section>
-    <footer><a className="brand" href="#"><span className="brandMark">ক</span><span>Kaj<span>Kori</span><small>কাজ হোক সহজে</small></span></a><p>কাজের মাধ্যমে মানুষকে মানুষের সঙ্গে যুক্ত করি।</p><small>© 2026 KajKori. প্রাথমিক নির্মাণ সংস্করণ।</small></footer>
-  </main>;
+export default function HomePage() {
+  return (
+    <AppShell rail={<RightRail />}>
+      <HeroBanner />
+      <PostComposer />
+      <Feed />
+    </AppShell>
+  );
 }

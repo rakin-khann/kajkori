@@ -2,39 +2,43 @@
 
 **Tagline:** কাজ হোক সহজে
 
-KajKori is a Bangladesh-first social job marketplace connecting people who need work done with people ready to do it. One account can both post jobs and apply for work.
+KajKori is a Bangladesh-first **social job marketplace**: people post jobs, find workers, offer services and connect directly — Facebook-familiar, not a traditional job board. One account can both post jobs and apply for work.
+
+## Status
+**Part 1 complete** — branding, full web UI/UX, Android foundation and live Supabase schema. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) for what is done vs. Part 2/3.
 
 ## Product principles
-- Bangladesh-first, international-ready architecture.
-- Bengali-first UX with English support planned.
-- Browse-only access until a user is verified.
-- Cash and online payment options; no payment custody/escrow until a compliant payment partner and legal review are in place.
-- Private identity documents; never expose NID/passport data publicly.
-- Website and Android share one backend and data model.
+- Bangladesh-first, international-ready architecture; Bengali-first UX with an English foundation.
+- Browse-only access until a user is verified; no fake auth, payments or verification.
+- Private identity documents — NID/passport files never leave the private bucket.
+- Website and Android share one backend, one design system, one data model.
+- **Strictly zero cost** — free tiers only, no domain, no paid deploy.
 
 ## Monorepo
-- `apps/web`: responsive web application (Next.js).
-- `apps/mobile`: Android application (Expo / React Native).
-- `packages/shared`: shared types, validation and domain rules.
-- Supabase: Postgres, Auth, Storage and Realtime.
-- Cloudflare: web deployment target (preview first; production requires explicit owner approval).
-- Linear: planning and issue tracking (connect workspace before syncing tasks).
-
-## Current MVP scope
-1. Auth and profile foundation.
-2. Job feed, job creation, job details and applications.
-3. Basic conversation and notifications foundation.
-4. Verification request workflow with private document storage to be implemented only with strict access policies.
-5. Admin moderation foundation.
-6. Android app foundation sharing the same Supabase backend.
-
-## Development rules
-- Do not buy/register a domain.
-- Do not use paid services or incur charges without explicit approval.
-- Do not deploy to production without explicit approval.
-- Use environment variables; never commit secrets or service-role keys.
-- Treat verification, payment and messaging as security-sensitive features.
-- Mark incomplete integrations honestly; never present a mock as a live payment or identity verification service.
+| Path | What |
+| --- | --- |
+| `apps/web` | Next.js 15 + TypeScript social feed website (16 routes, production build passes) |
+| `apps/mobile` | Expo 54 + React Native Android app (bottom tabs, native screens — no WebView) |
+| `packages/shared` | Shared types, validation, Bengali formatting utils, design tokens, demo data |
+| `supabase/migrations` | Full Part 1 schema + RLS, applied to project `iykgnxnczistcalgexmn` |
+| `docs/` | Build status, Supabase integration & security notes |
 
 ## Getting started
-This repository is being scaffolded. See each app's README and setup notes as they are added.
+```bash
+pnpm install
+cp .env.example apps/web/.env.local   # then fill Supabase URL + publishable key
+pnpm dev:web        # website on :3000
+pnpm dev:mobile     # Expo Android
+pnpm typecheck      # all workspace packages
+pnpm build:web      # production build
+```
+
+## Design highlights
+- Custom geometric **K lettermark** with a check-stroke leg (work → task done → progress).
+- Three-column social layout: sidebar navigation with counters, `Ctrl+K` search, feed composer, job posts with **কাজটি করতে চাই** one-tap contact request, right rail (trending, online people, categories).
+- Four **reserved sponsored placements** (sidebar card, in-feed, banner, mobile) — clearly labelled স্পন্সরড, inert until admins enable campaigns.
+
+## Development rules
+- Never commit API secrets, service-role keys or DB passwords.
+- Do not buy a domain, upgrade Supabase, or deploy to production without explicit owner approval.
+- Verification, payment and messaging are security-sensitive — read [docs/SUPABASE.md](docs/SUPABASE.md) before changing policies.
